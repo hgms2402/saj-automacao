@@ -1,0 +1,18 @@
+# Dados judiciais e saídas sensíveis (NUNCA versionar)
+PROCESSOS/
+logs/
+dados/estado.db
+dados/estado.db-journal
+dados/calibracao.json
+*.pdf
+!MANUAL_DE_USO.pdf
+*.csv
+.env
+config_teste_*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/

@@ -1,0 +1,112 @@
+{
+  "vpn": {
+    "servidor": "vpn.tjal.jus.br",
+    "padrao_adaptador": "Fortinet SSL VPN",
+    "host_teste_interno": "172.17.3.147",
+    "porta_teste_interno": 211,
+    "timeout_teste_segundos": 3
+  },
+  "saj": {
+    "processo_app": "SAJPG5APP.exe",
+    "exigir_saj_ja_aberto_e_logado": true,
+    "maximizar_janela_principal": false,
+    "layout_janelas": {
+      "aplicar_geometria_fixa": true,
+      "menu_rect": [0, 0, 1366, 728],
+      "autos_rect": [683, 0, 683, 728]
+    },
+    "abrir_autos_tecla": "F12",
+    "espera_pos_abrir_autos_segundos": 5.0,
+    "timeout_abrir_autos_segundos": 120,
+    "timeout_abrir_impressao_segundos": 25,
+    "timeout_dialogo_salvar_segundos": 1200,
+    "timeout_escrita_pdf_segundos": 1200,
+    "intervalo_acoes_segundos": 0.8,
+    "fechar_autos_apos_salvar": false,
+    "max_scrolls_arvore": 12,
+    "max_paginas_grade": 40,
+    "max_erros_consecutivos": 3
+  },
+  "filas": [
+    {
+      "id": "concluso_despacho",
+      "nome_exibicao": "Concluso para Despacho",
+      "padroes_busca": [
+        "Concluso para Despacho",
+        "Concluso para despacho"
+      ],
+      "quantidade_alvo": 20,
+      "subpasta": "01_Concluso_Despacho"
+    },
+    {
+      "id": "concluso_decisao_interlocutoria",
+      "nome_exibicao": "Concluso para Decisão Interlocutória",
+      "padroes_busca": [
+        "Concluso para Decisão Interlocutória",
+        "Concluso para Decisao Interlocutoria",
+        "Decisão Interlocutória"
+      ],
+      "quantidade_alvo": 10,
+      "subpasta": "02_Concluso_Decisao_Interlocutoria"
+    },
+    {
+      "id": "concluso_sentenca",
+      "nome_exibicao": "Concluso para Sentença",
+      "padroes_busca": [
+        "Concluso para Sentença",
+        "Concluso para Sentenca"
+      ],
+      "quantidade_alvo": 10,
+      "subpasta": "03_Concluso_Sentenca"
+    },
+    {
+      "id": "concluso_urgente",
+      "nome_exibicao": "Concluso - Urgente",
+      "padroes_busca": [
+        "Concluso - Urgente",
+        "Concluso Urgente"
+      ],
+      "quantidade_alvo": 10,
+      "subpasta": "04_Concluso_Urgente"
+    }
+  ],
+  "filtro": {
+    "nome_coluna_alocado": "Alocado para",
+    "padroes_coluna_alocado": [
+      "Alocado para",
+      "Alocado"
+    ],
+    "padroes_coluna_processo": [
+      "Processo",
+      "Número",
+      "Numero"
+    ],
+    "limiar_tinta_celula_vazia": 0.012
+  },
+  "saida": {
+    "pasta_pdfs": "C:\\Users\\iagov\\Documents\\Teste\\saj_automacao\\PROCESSOS",
+    "banco_estado": "C:\\Users\\iagov\\Documents\\Teste\\saj_automacao\\dados\\estado.db",
+    "pasta_logs": "C:\\Users\\iagov\\Documents\\Teste\\saj_automacao\\logs",
+    "arquivo_calibracao": "C:\\Users\\iagov\\Documents\\Teste\\saj_automacao\\dados\\calibracao.json",
+    "ignorar_ja_baixados": true,
+    "organizar_por_data": true,
+    "formato_pasta_data": "%Y-%m-%d",
+    "pasta_por_processo": true,
+    "incluir_subpasta_fila": false
+  },
+  "notificacoes": {
+    "windows_toast": true,
+    "webhook_url": ""
+  },
+  "ia": {
+    "provedor": "gemini",
+    "modelo": "gemini-3.5-flash-lite",
+    "var_ambiente_chave": "GEMINI_API_KEY",
+    "prompt": "Como juízo, qual providência adotar?",
+    "instrucao_sistema": "Você é um assessor jurídico experiente de gabinete judicial brasileiro (TJAL). Analise integralmente os autos em PDF anexados e responda de forma objetiva, fundamentada e estruturada em Markdown: (1) Síntese fática e estado atual do processo; (2) Questões pendentes e eventuais urgências/nulidades; (3) Providência recomendada ao juízo (despacho, decisão interlocutória ou sentença) com fundamentação legal aplicável; (4) Pontos de atenção ou documentos faltantes.",
+    "nome_arquivo_saida": "providencia.pdf",
+    "excluir_arquivo_nuvem_apos_uso": true,
+    "salvar_markdown_junto": false,
+    "timeout_segundos": 300
+  }
+}
