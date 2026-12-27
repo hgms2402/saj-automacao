@@ -17,6 +17,7 @@ from saj_rpa.ocr_engine import WindowsOcrWorker
 from saj_rpa.saj_controller import SAJController
 from saj_rpa.state_db import StateDB
 from saj_rpa.vpn_guard import verificar_vpn
+from saj_rpa.web_ui import iniciar_painel_web
 
 
 def _limpar_logs_antigos(pasta_logs: Path, dias_retencao: int = 30) -> None:
@@ -64,9 +65,12 @@ def main() -> int:
     grupo.add_argument("--status", action="store_true", help="Exibe estatísticas de downloads e últimas execuções do banco SQLite")
     grupo.add_argument("--exportar-csv", metavar="ARQUIVO", help="Exporta relatório CSV de todos os processos baixados")
     grupo.add_argument("--reset-fila", metavar="FILA_ID", help="Limpa histórico de processos baixados de uma fila específica no banco")
+    grupo.add_argument("--painel", action="store_true", help="Abre o Painel Web visual em modo aplicativo (http://127.0.0.1:8765)")
 
     parser.add_argument("--fila", help="Limita --executar ou --dry-run a um único fila_id (ex: concluso_urgente)")
     parser.add_argument("--com-providencias", action="store_true", help="Encadeia automaticamente --gerar-providencias ao final de --executar")
+    parser.add_argument("--porta", type=int, default=8765, help="Porta local do --painel (padrão: 8765)")
+    parser.add_argument("--sem-navegador", action="store_true", help="Inicia o --painel sem abrir automaticamente a janela do navegador")
     args = parser.parse_args()
 
     cfg = carregar_config(args.config)
@@ -89,6 +93,15 @@ def main() -> int:
         removidos = db.limpar_fila(args.reset_fila)
         print(f"Removidos {removidos} registros da fila '{args.reset_fila}'.")
         return 0
+
+    if args.painel:
+        return iniciar_painel_web(
+            cfg,
+            db,
+            porta=args.porta,
+            config_path=args.config,
+            abrir_navegador=not args.sem_navegador,
+        )
 
     # Fase 2 independente: não exige VPN nem SAJ aberto (opera apenas sobre a pasta PROCESSOS)
     if args.gerar_providencias or args.dry_run_providencias:

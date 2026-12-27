@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel — Automação SAJ/PG5 + IA</title>
+<style>
+  :root {
+    --navy: #0f2744;
+    --blue: #1d4e89;
+    --blue-light: #e8f1fb;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #dbe3ee;
+    --text: #1e293b;
+    --muted: #64748b;
+    --green: #15803d;
+    --green-bg: #dcfce7;
+    --amber: #b45309;
+    --amber-bg: #fef3c7;
+    --red: #b91c1c;
+    --red-bg: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+  header {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
+    color: #fff;
+    padding: 16px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 2px 8px rgba(15, 39, 68, 0.2);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+  }
+  .brand small {
+    color: #cbd5e1;
+    font-size: 12px;
+  }
+  .status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #94a3b8;
+  }
+  .dot.ok { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  .dot.err { background: #f87171; box-shadow: 0 0 6px #f87171; }
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .btn-ghost:hover { background: rgba(255, 255, 255, 0.24); }
+
+  main {
+    max-width: 1200px;
+    margin: 18px auto;
+    padding: 0 18px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--navy);
+  }
+
+  /* Barra de ações */
+  .actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  button.btn {
+    border: none;
+    border-radius: 7px;
+    padding: 9px 15px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.05s ease, opacity 0.15s ease;
+  }
+  button.btn:active { transform: translateY(1px); }
+  button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--navy); }
+  .btn-secondary { background: #e2e8f0; color: var(--navy); }
+  .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+  .btn-danger { background: var(--red); color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #991b1b; }
+  .btn-sm {
+    padding: 4px 9px;
+    font-size: 12px;
+    border-radius: 5px;
+    background: #eef2f7;
+    color: var(--navy);
+    border: 1px solid #cbd5e1;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .btn-sm:hover { background: #dbeafe; border-color: #93c5fd; }
+  .btn-sm.prov { background: #dcfce7; color: #166534; border-color: #86efac; }
+  .btn-sm.prov:hover { background: #bbf7d0; }
+  .btn-sm.done { background: #15803d; color: #fff; border-color: #15803d; }
+  .btn-sm.done:hover { background: #166534; }
+  .btn-sm.reopen { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+  .btn-sm.reopen:hover { background: #fde68a; }
+  .badge-done { background: #e2e8f0; color: #475569; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge-cut { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; margin-left: 5px; }
+  .partial-banner {
+    display: none;
+    background: #fffbeb;
+    border-bottom: 1px solid #fcd34d;
+    color: #92400e;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .partial-banner.show { display: block; }
+  .proc-item.is-done { opacity: 0.72; }
+  .status-switch { display: inline-flex; background: #e2e8f0; border-radius: 8px; padding: 3px; gap: 3px; }
+  .status-opt {
+    border: none;
+    background: transparent;
+    padding: 5px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #475569;
+    cursor: pointer;
+  }
+  .status-opt.active { background: #fff; color: var(--navy); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  /* Triagem visual, etiquetas, notas e formulário de configurações */
+  .tags-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .tri-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .tri-badge.presc { background: #fef3c7; color: #92400e; }
+  .tri-badge.prio { background: #dbeafe; color: #1e40af; }
+  .user-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #ede9fe;
+    color: #5b21b6;
+  }
+  .notes-bar {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #f1f5f9;
+    border-bottom: 1px solid var(--border);
+  }
+  .notes-bar.show { display: flex; }
+  .tag-toggle {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #475569;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tag-toggle.active { background: #5b21b6; color: #fff; border-color: #5b21b6; }
+  .note-input {
+    flex: 1;
+    min-width: 180px;
+    padding: 5px 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 12.5px;
+  }
+  .cfg-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  @media (max-width: 780px) { .cfg-grid { grid-template-columns: 1fr; } }
+  .cfg-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .cfg-field label { font-size: 12.5px; font-weight: 700; color: var(--navy); }
+  .cfg-field input, .cfg-field textarea, .cfg-field select {
+    padding: 7px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 13px;
+    background: #fff;
+  }
+  .cfg-field textarea { min-height: 95px; resize: vertical; }
+  .btn-sm.copy { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
+  .btn-sm.copy:hover { background: #bae6fd; }
+  .btn-sm.regen { background: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+  .btn-sm.regen:hover { background: #e9d5ff; }
+
+  .toggle-wrap {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Banner de fase ao vivo */
+  .live-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    border-radius: 9px;
+    border-left: 5px solid var(--blue);
+    background: var(--blue-light);
+  }
+  .live-banner.running {
+    border-left-color: #2563eb;
+    background: #eff6ff;
+  }
+  .live-banner.done-ok {
+    border-left-color: var(--green);
+    background: var(--green-bg);
+  }
+  .live-banner.done-err {
+    border-left-color: var(--amber);
+    background: var(--amber-bg);
+  }
+  .live-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .spinner {
+    width: 18px;
+    height: 18px;
+    border: 3px solid #bfdbfe;
+    border-top-color: var(--blue);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: none;
+  }
+  .live-banner.running .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .fase-txt { font-size: 15px; font-weight: 700; color: var(--navy); }
+  .sub-txt { font-size: 12.5px; color: #334155; margin-top: 2px; }
+  .timer-badge {
+    font-family: Consolas, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--navy);
+    background: rgba(255, 255, 255, 0.7);
+    padding: 5px 10px;
+    border-radius: 6px;
+  }
+
+  /* KPIs */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 780px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; }
+  .kpi-val { font-size: 28px; font-weight: 700; color: var(--navy); margin: 4px 0 2px; }
+  .kpi-sub { font-size: 12px; color: var(--muted); }
+  .kpi.ok .kpi-val { color: var(--green); }
+  .kpi.warn .kpi-val { color: var(--amber); }
+  .kpi.err .kpi-val { color: var(--red); }
+
+  /* Progresso por fila */
+  .queues-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 780px) { .queues-grid { grid-template-columns: 1fr; } }
+  .queue-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #fafcff;
+  }
+  .queue-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+  .queue-name { font-weight: 700; font-size: 13.5px; color: var(--navy); }
+  .q-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+  }
+  .q-tag.pendente { background: #e2e8f0; color: #475569; }
+  .q-tag.em_andamento { background: #dbeafe; color: #1d4ed8; }
+  .q-tag.concluida { background: var(--green-bg); color: var(--green); }
+  .q-tag.erro { background: var(--red-bg); color: var(--red); }
+  .bar-bg {
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .bar-fill {
+    height: 100%;
+    background: var(--blue);
+    width: 0%;
+    transition: width 0.3s ease;
+  }
+  .queue-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* Tabela de processos */
+  .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    position: sticky;
+    top: 0;
+    background: #f8fafc;
+    color: var(--navy);
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--border);
+    font-weight: 700;
+  }
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #eef2f7;
+    vertical-align: middle;
+  }
+  tr:hover td { background: #f8fafc; }
+  .mono { font-family: Consolas, monospace; font-size: 12.5px; }
+  .badge-ok { background: var(--green-bg); color: var(--green); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+  .badge-pend { background: var(--amber-bg); color: var(--amber); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* Logs */
+  .log-box {
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 12px;
+    border-radius: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+    display: none;
+  }
+  .log-box.open { display: block; }
+  .log-line.WARNING { color: #fcd34d; }
+  .log-line.ERROR { color: #fca5a5; }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: var(--navy);
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+    max-width: 420px;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Aviso de retorno ao SAJ (contador 5s) */
+  .saj-return-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: #fffbeb;
+    border: 2px solid #f59e0b;
+    border-radius: 10px;
+    padding: 13px 16px;
+    color: #78350f;
+    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.18);
+  }
+  .saj-return-bar.show { display: flex; }
+  .saj-return-msg { font-size: 13.5px; line-height: 1.4; }
+  .saj-return-msg strong { color: #92400e; }
+  .saj-countdown {
+    display: inline-block;
+    min-width: 24px;
+    text-align: center;
+    background: #b45309;
+    color: #fff;
+    font-weight: 700;
+    border-radius: 6px;
+    padding: 1px 6px;
+    margin: 0 2px;
+  }
+
+  /* Navegação por abas */
+  .tabs-nav {
+    display: flex;
+    gap: 8px;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 0;
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    border-radius: 6px 6px 0 0;
+  }
+  .tab-btn:hover { color: var(--navy); background: rgba(29, 78, 137, 0.06); }
+  .tab-btn.active {
+    color: var(--navy);
+    border-bottom-color: var(--blue);
+    background: #ffffff;
+  }
+  .tab-panel { display: none; flex-direction: column; gap: 16px; }
+  .tab-panel.active { display: flex; }
+
+  /* Aba 2: Filtros por fila + Visualizador integrado */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .filter-pill {
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--navy);
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .filter-pill:hover { background: #e8f1fb; border-color: #93c5fd; }
+  .filter-pill.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .search-input {
+    margin-left: auto;
+    padding: 6px 11px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13px;
+    min-width: 220px;
+  }
+  .viewer-layout {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 14px;
+    min-height: 540px;
+  }
+  @media (max-width: 920px) { .viewer-layout { grid-template-columns: 1fr; } }
+  .proc-list {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-y: auto;
+    max-height: 580px;
+    background: #f8fafc;
+  }
+  .proc-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid #e2e8f0;
+    cursor: pointer;
+    background: #fff;
+    transition: background 0.12s ease;
+  }
+  .proc-item:hover { background: #f0f6fc; }
+  .proc-item.selected {
+    background: #dbeafe;
+    border-left: 4px solid var(--blue);
+  }
+  .proc-cnj { font-family: Consolas, monospace; font-weight: 700; font-size: 13px; color: var(--navy); }
+  .proc-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; gap: 6px; }
+  .viewer-pane {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .viewer-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border);
+  }
+  .doc-switch { display: flex; gap: 6px; }
+  .doc-btn {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: var(--navy);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .doc-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .doc-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .pdf-frame {
+    width: 100%;
+    flex: 1;
+    min-height: 500px;
+    border: none;
+    background: #e2e8f0;
+  }
+  .viewer-empty {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    padding: 24px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>Painel — Automação SAJ/PG5 + Gemini IA</h1>
+    <small>TJAL • Política Zero Credenciais (executa somente com VPN e SAJ já abertos)</small>
+  </div>
+  <div class="status-pills">
+    <div class="pill" id="pill-vpn" title=""><span class="dot" id="dot-vpn"></span><span id="txt-vpn">VPN: verificando...</span></div>
+    <div class="pill" id="pill-saj" title=""><span class="dot" id="dot-saj"></span><span id="txt-saj">SAJ/PG5: verificando...</span></div>
+    <button class="btn-ghost" onclick="verificarSistema()">Atualizar Status</button>
+  </div>
+</header>
+
+<main>
+  <!-- Abas principais -->
+  <nav class="tabs-nav">
+    <button class="tab-btn active" id="tab-btn-operacao" onclick="trocarAba('operacao')">Operação &amp; Progresso</button>
+    <button class="tab-btn" id="tab-btn-processos" onclick="trocarAba('processos')">Processos por Fila &amp; Visualizador PDF</button>
+    <button class="tab-btn" id="tab-btn-config" onclick="trocarAba('config')">Configurações</button>
+  </nav>
+
+  <!-- ABA 1: OPERAÇÃO -->
+  <div class="tab-panel active" id="tab-operacao">
+  <!-- Controles -->
+  <section class="card">
+    <div class="actions-row">
+      <button class="btn btn-primary" id="btn-tudo" onclick="iniciarAcao('executar_tudo')">▶ Executar Tudo (SAJ + IA)</button>
+      <button class="btn btn-secondary" id="btn-saj" onclick="iniciarAcao('baixar_saj')">Baixar PDFs (SAJ)</button>
+      <button class="btn btn-secondary" id="btn-ia" onclick="iniciarAcao('gerar_providencias')">Gerar Providências (IA)</button>
+      <button class="btn btn-secondary" id="btn-dry" onclick="iniciarAcao('dry_run')">Simular (Dry-Run)</button>
+      <button class="btn btn-danger" id="btn-parar" onclick="pararAcao()" disabled>■ Parar</button>
+      <label class="toggle-wrap" title="Recomendado em tela única para que o painel não cubra o SAJ durante os downloads.">
+        <input type="checkbox" id="chk-minimizar" checked>
+        Minimizar durante Fase 1 (SAJ)
+      </label>
+    </div>
+  </section>
+
+  <!-- Aviso com contador de 5s para voltar ao SAJ -->
+  <section class="saj-return-bar" id="saj-return-bar">
+    <div class="saj-return-msg">
+      <strong>⚠️ Fase 1 (SAJ) em andamento — volte para a janela do SAJ!</strong><br>
+      Para não cobrir os cliques no SAJ, este painel será minimizado automaticamente em
+      <span class="saj-countdown" id="saj-countdown">5</span> segundos.
+    </div>
+    <div class="row-actions">
+      <button class="btn btn-danger" onclick="pararAcaoSemConfirmacao()">■ Parar Execução</button>
+      <button class="btn btn-secondary" onclick="voltarParaSajAgora()">Voltar ao SAJ Agora</button>
+    </div>
+  </section>
+
+  <!-- Banner de Fase Atual -->
+  <section class="live-banner" id="live-banner">
+    <div class="live-left">
+      <div class="spinner"></div>
+      <div>
+        <div class="fase-txt" id="fase-txt">Aguardando comando</div>
+        <div class="sub-txt" id="sub-txt">Clique em "Executar Tudo" para iniciar a coleta no SAJ e gerar as providências.</div>
+      </div>
+    </div>
+    <div class="timer-badge" id="timer-badge">00:00</div>
+  </section>
+
+  <!-- Cards KPI -->
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">PDFs Baixados (Execução)</div>
+      <div class="kpi-val" id="kpi-baixados">0</div>
+      <div class="kpi-sub" id="kpi-total-pdfs">Total no banco: 0</div>
+    </div>
+    <div class="kpi ok">
+      <div class="kpi-label">Providências IA (Execução)</div>
+      <div class="kpi-val" id="kpi-provs">0</div>
+      <div class="kpi-sub" id="kpi-total-provs">Total no banco: 0</div>
+    </div>
+    <div class="kpi warn">
+      <div class="kpi-label">Duplicatas Ignoradas</div>
+      <div class="kpi-val" id="kpi-ignorados">0</div>
+      <div class="kpi-sub">Já baixados anteriormente</div>
+    </div>
+    <div class="kpi err">
+      <div class="kpi-label">Erros (Execução)</div>
+      <div class="kpi-val" id="kpi-erros">0</div>
+      <div class="kpi-sub" id="kpi-ia-sub">Fase 2: 0 pendentes</div>
+    </div>
+  </section>
+
+  <!-- Progresso por fila -->
+  <section class="card">
+    <div class="card-header">
+      <h2 class="card-title">Progresso por Fila (Fase 1 — SAJ/PG5)</h2>
+    </div>
+    <div class="queues-grid" id="queues-grid"></div>
+  </section>
+
+  <!-- Documentos baixados -->
+  <section class="card">
+    <div class="card-header">
+      <h2 class="card-title">Processos Baixados Recentemente</h2>
+      <div class="row-actions" style="align-items:center;">
+        <label style="font-size:12.5px; color:#64748b; display:inline-flex; align-items:center; gap:5px; margin-right:6px;">
+          <input type="checkbox" id="chk-ocultar-concluidos" checked onchange="renderizar(estadoAtual)">
+          Ocultar concluídos
+        </label>
+        <button class="btn-sm" onclick="abrirCaminho('__PROCESSOS__')">Abrir Pasta PROCESSOS</button>
+        <button class="btn-sm" onclick="abrirCaminho('__LOGS__')">Abrir Pasta Logs</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Processo (CNJ)</th>
+            <th>Fila SAJ</th>
+            <th>Tamanho</th>
+            <th>Baixado em</th>
+            <th>Providência IA</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-processos">
+          <tr><td colspan="6" style="color:#64748b;">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Logs ao vivo retrátil -->
+  <section class="card">
+    <div class="card-header" style="margin-bottom:8px;">
+      <h2 class="card-title">Log Técnico ao Vivo</h2>
+      <button class="btn-sm" id="btn-toggle-log" onclick="toggleLogs()">Mostrar Logs</button>
+    </div>
+    <div class="log-box" id="log-box"></div>
+  </section>
+  </div><!-- fim tab-operacao -->
+
+  <!-- ABA 2: PROCESSOS POR FILA + VISUALIZADOR PDF -->
+  <div class="tab-panel" id="tab-processos">
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Processos Baixados por Fila</h2>
+        <div class="row-actions" style="align-items:center;">
+          <div class="status-switch" id="status-switch">
+            <button class="status-opt active" id="st-aberto" onclick="selecionarFiltroStatus('aberto')">Em aberto (0)</button>
+            <button class="status-opt" id="st-concluido" onclick="selecionarFiltroStatus('concluido')">Concluídos (0)</button>
+            <button class="status-opt" id="st-todos" onclick="selecionarFiltroStatus('todos')">Todos (0)</button>
+          </div>
+          <button class="btn-sm" onclick="abrirCaminho('__PROCESSOS__')">Abrir Pasta PROCESSOS</button>
+        </div>
+      </div>
+
+      <div class="filter-bar" id="filter-bar">
+        <button class="filter-pill active" data-fila="todas" onclick="selecionarFiltroFila('todas')">Todas</button>
+        <input class="search-input" id="busca-cnj" type="text" placeholder="Filtrar por nº CNJ..." oninput="renderizarExplorador()">
+      </div>
+
+      <div class="viewer-layout">
+        <div class="proc-list" id="proc-list"></div>
+        <div class="viewer-pane">
+          <div class="viewer-toolbar">
+            <div class="doc-switch">
+              <button class="doc-btn active" id="btn-ver-prov" onclick="trocarDocVisualizador('providencia')" disabled>📄 Providência (IA)</button>
+              <button class="doc-btn" id="btn-ver-autos" onclick="trocarDocVisualizador('autos')" disabled>📚 Autos PDF (SAJ)</button>
+            </div>
+            <div class="row-actions">
+              <button class="btn-sm copy" id="btn-copiar-minuta" onclick="copiarMinutaSelecionada()" disabled title="Copia o texto limpo da seção 4 (Dispositivo/Minuta) para colar no SAJ">📋 Copiar Minuta</button>
+              <button class="btn-sm regen" id="btn-regerar-sel" onclick="regerarProvidenciaSelecionada()" disabled>🔄 Regerar IA</button>
+              <button class="btn-sm done" id="btn-concluir-sel" onclick="alternarConcluidoSelecionado()" disabled>✓ Concluir</button>
+              <button class="btn-sm" id="btn-abrir-pasta-sel" onclick="abrirPastaSelecionada()" disabled>Pasta</button>
+              <button class="btn-sm" id="btn-abrir-ext-sel" onclick="abrirDocExterno()" disabled>Externo</button>
+            </div>
+          </div>
+          <div class="notes-bar" id="notes-bar">
+            <span style="font-size:11.5px; font-weight:700; color:#475569;">Etiquetas:</span>
+            <button class="tag-toggle" data-tag="Urgente" onclick="toggleTagSel('Urgente')">Urgente</button>
+            <button class="tag-toggle" data-tag="Revisar" onclick="toggleTagSel('Revisar')">Revisar</button>
+            <button class="tag-toggle" data-tag="Minuta pronta" onclick="toggleTagSel('Minuta pronta')">Minuta pronta</button>
+            <button class="tag-toggle" data-tag="Aguardando" onclick="toggleTagSel('Aguardando')">Aguardando</button>
+          </div>
+          <div class="partial-banner" id="partial-banner"></div>
+          <div class="viewer-empty" id="viewer-empty">Selecione um processo à esquerda para visualizar a Providência (IA) ou os Autos em PDF diretamente aqui.</div>
+          <iframe class="pdf-frame" id="pdf-frame" style="display:none;" title="Visualizador de PDF"></iframe>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ABA 3: CONFIGURAÇÕES -->
+  <div class="tab-panel" id="tab-config">
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Configurações do Sistema (config.json)</h2>
+        <button class="btn btn-primary" onclick="salvarConfiguracoes()">Salvar Configurações</button>
+      </div>
+      <div class="cfg-grid">
+        <div>
+          <h3 style="margin:0 0 10px; font-size:14px; color:#1d4e89;">Metas por Fila (processos por execução)</h3>
+          <div id="cfg-filas-container"></div>
+          <h3 style="margin:14px 0 10px; font-size:14px; color:#1d4e89;">Timeouts e Segurança (SAJ/PG5)</h3>
+          <div class="cfg-field">
+            <label for="cfg-to-autos">Timeout para abrir Visualização de Autos (segundos)</label>
+            <input type="number" id="cfg-to-autos" min="15" max="600">
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-to-salvar">Timeout para processar/salvar PDF grande (segundos)</label>
+            <input type="number" id="cfg-to-salvar" min="60" max="3600">
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-max-err">Circuit Breaker — máximo de erros consecutivos</label>
+            <input type="number" id="cfg-max-err" min="1" max="20">
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-lim-pags">Baixar completo até quantas páginas? (0 = sempre completo; padrão: 1000)</label>
+            <input type="number" id="cfg-lim-pags" min="0" max="5000">
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-rec-pags">Quando passar do limite acima, baixar quantas páginas finais? (padrão: 300)</label>
+            <input type="number" id="cfg-rec-pags" min="10" max="1000">
+          </div>
+        </div>
+        <div>
+          <h3 style="margin:0 0 10px; font-size:14px; color:#1d4e89;">Inteligência Artificial (Gemini)</h3>
+          <div class="cfg-field">
+            <label for="cfg-ia-modelo">Modelo Gemini</label>
+            <select id="cfg-ia-modelo"></select>
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-ia-prompt">Pergunta / Prompt principal</label>
+            <input type="text" id="cfg-ia-prompt">
+          </div>
+          <div class="cfg-field">
+            <label for="cfg-ia-instr">Instrução de Sistema (adaptada automaticamente por fila SAJ)</label>
+            <textarea id="cfg-ia-instr" style="min-height:175px;"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let logsAbertos = false;
+  let toastTimer = null;
+  let estadoAtual = null;
+  let retornoSajTimer = null;
+  let retornoSajRestante = 0;
+  let abaAtiva = "operacao";
+  let filtroFila = "todas";
+  let filtroStatus = "aberto";
+  let processoSelecionado = null;
+  let tagsEditando = [];
+  let ultimoRegerando = "";
+  let docTipoAtivo = "providencia";
+  let ultimaUrlPdf = "";
+
+  function trocarAba(aba) {
+    abaAtiva = aba;
+    ["operacao", "processos", "config"].forEach(nome => {
+      document.getElementById("tab-" + nome).classList.toggle("active", aba === nome);
+      document.getElementById("tab-btn-" + nome).classList.toggle("active", aba === nome);
+    });
+    if (aba === "processos") renderizarExplorador();
+    if (aba === "config") carregarConfiguracoes();
+  }
+
+  async function carregarConfiguracoes() {
+    try {
+      const [rCfg, rMod] = await Promise.all([fetch("/api/config"), fetch("/api/modelos")]);
+      const c = await rCfg.json();
+      const mData = await rMod.json();
+      const box = document.getElementById("cfg-filas-container");
+      box.innerHTML = (c.filas || []).map(f => `
+        <div class="cfg-field">
+          <label for="cfg-fila-${escapeHtml(f.id)}">${escapeHtml(f.nome)}</label>
+          <input type="number" id="cfg-fila-${escapeHtml(f.id)}" data-fila-id="${escapeHtml(f.id)}" min="1" max="200" value="${f.quantidade_alvo}">
+        </div>
+      `).join("");
+      document.getElementById("cfg-to-autos").value = c.saj.timeout_abrir_autos_segundos;
+      document.getElementById("cfg-to-salvar").value = c.saj.timeout_dialogo_salvar_segundos;
+      document.getElementById("cfg-max-err").value = c.saj.max_erros_consecutivos;
+      document.getElementById("cfg-lim-pags").value = c.saj.limite_paginas_completo;
+      document.getElementById("cfg-rec-pags").value = c.saj.paginas_finais_quando_exceder;
+
+      const selMod = document.getElementById("cfg-ia-modelo");
+      const modelos = (mData && mData.modelos) || [];
+      const atual = c.ia.modelo || "gemini-3.5-flash-lite";
+      if (!modelos.some(m => m.id === atual)) {
+        modelos.unshift({ id: atual, nome: atual });
+      }
+      selMod.innerHTML = modelos.map(m =>
+        `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nome)} (${escapeHtml(m.id)})</option>`
+      ).join("");
+      selMod.value = atual;
+
+      document.getElementById("cfg-ia-prompt").value = c.ia.prompt;
+      document.getElementById("cfg-ia-instr").value = c.ia.instrucao_sistema;
+    } catch (e) {
+      showToast("Erro ao carregar config.json.");
+    }
+  }
+
+  async function salvarConfiguracoes() {
+    const filas = Array.from(document.querySelectorAll("[data-fila-id]")).map(inp => ({
+      id: inp.getAttribute("data-fila-id"),
+      quantidade_alvo: parseInt(inp.value || "10", 10),
+    }));
+    const toSalvar = parseInt(document.getElementById("cfg-to-salvar").value || "1200", 10);
+    const payload = {
+      filas,
+      saj: {
+        timeout_abrir_autos_segundos: parseInt(document.getElementById("cfg-to-autos").value || "120", 10),
+        timeout_dialogo_salvar_segundos: toSalvar,
+        timeout_escrita_pdf_segundos: toSalvar,
+        max_erros_consecutivos: parseInt(document.getElementById("cfg-max-err").value || "3", 10),
+        limite_paginas_completo: parseInt(document.getElementById("cfg-lim-pags").value || "1000", 10),
+        paginas_finais_quando_exceder: parseInt(document.getElementById("cfg-rec-pags").value || "300", 10),
+      },
+      ia: {
+        modelo: document.getElementById("cfg-ia-modelo").value,
+        prompt: document.getElementById("cfg-ia-prompt").value,
+        instrucao_sistema: document.getElementById("cfg-ia-instr").value,
+      },
+    };
+    const r = await fetch("/api/config", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    showToast(d.mensagem || (d.ok ? "Salvo!" : "Erro ao salvar."));
+    await atualizarEstado();
+  }
+
+  async function copiarMinutaSelecionada() {
+    if (!processoSelecionado) return;
+    const texto = (processoSelecionado.minuta_texto || "").trim();
+    if (!texto) {
+      showToast("Minuta em texto ainda não extraída para este processo. Clique em 'Regerar IA' para gerar e habilitar a cópia em 1 clique.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(texto);
+      showToast("Minuta (Seção 4) copiada! Basta colar (Ctrl+V) no SAJ/PG5.");
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = texto;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showToast("Minuta (Seção 4) copiada para a área de transferência!");
+    }
+  }
+
+  async function regerarProvidenciaSelecionada() {
+    if (!processoSelecionado) return;
+    const extra = prompt(
+      `Regerar providência de ${processoSelecionado.numero_cnj} via Gemini?\n\nOpcional — digite um foco extra (ou deixe em branco para usar o padrão da fila):`,
+      ""
+    );
+    if (extra === null) return;
+    const r = await fetch("/api/regerar", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ numero_cnj: processoSelecionado.numero_cnj, instrucao_extra: extra }),
+    });
+    const d = await r.json();
+    showToast(d.mensagem || "Regeração iniciada.");
+    await atualizarEstado();
+  }
+
+  function toggleTagSel(tag) {
+    if (!processoSelecionado) return;
+    if (tagsEditando.includes(tag)) tagsEditando = tagsEditando.filter(t => t !== tag);
+    else tagsEditando.push(tag);
+    atualizarBarraNotas();
+    salvarNotaSelecionada(true);
+  }
+
+  function atualizarBarraNotas() {
+    const bar = document.getElementById("notes-bar");
+    if (!processoSelecionado) {
+      bar.classList.remove("show");
+      return;
+    }
+    bar.classList.add("show");
+    bar.querySelectorAll(".tag-toggle").forEach(btn => {
+      const t = btn.getAttribute("data-tag");
+      btn.classList.toggle("active", tagsEditando.includes(t));
+    });
+  }
+
+  async function salvarNotaSelecionada(silencioso = false) {
+    if (!processoSelecionado) return;
+    const r = await fetch("/api/anotacao", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        numero_cnj: processoSelecionado.numero_cnj,
+        etiquetas: tagsEditando,
+        anotacao: "",
+      }),
+    });
+    const d = await r.json();
+    if (!silencioso) showToast(d.mensagem || "Etiquetas salvas.");
+    await atualizarEstado();
+  }
+
+  function selecionarFiltroFila(filaId) {
+    filtroFila = filaId;
+    renderizarExplorador();
+  }
+
+  function selecionarFiltroStatus(st) {
+    filtroStatus = st;
+    document.getElementById("st-aberto").classList.toggle("active", st === "aberto");
+    document.getElementById("st-concluido").classList.toggle("active", st === "concluido");
+    document.getElementById("st-todos").classList.toggle("active", st === "todos");
+    renderizarExplorador();
+  }
+
+  async function alternarConcluido(cnj, marcar) {
+    try {
+      const r = await fetch("/api/concluir", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ numero_cnj: cnj, concluido: marcar }),
+      });
+      const d = await r.json();
+      showToast(d.mensagem || (d.ok ? "Atualizado." : "Erro ao atualizar."));
+      await atualizarEstado();
+      if (processoSelecionado && processoSelecionado.numero_cnj === cnj) {
+        const lista = (estadoAtual && estadoAtual.banco && estadoAtual.banco.processos_recentes) || [];
+        const atualizado = lista.find(p => p.numero_cnj === cnj);
+        if (marcar && filtroStatus === "aberto") {
+          const prox = lista.find(p => !p.concluido && (filtroFila === "todas" || p.fila_id === filtroFila));
+          processoSelecionado = prox || null;
+          if (processoSelecionado) docTipoAtivo = processoSelecionado.tem_providencia ? "providencia" : "autos";
+        } else {
+          processoSelecionado = atualizado || null;
+        }
+        atualizarVisualizadorPdf();
+        renderizarExplorador();
+      }
+    } catch (e) {
+      showToast("Erro ao atualizar status do processo.");
+    }
+  }
+
+  async function alternarConcluidoSelecionado() {
+    if (!processoSelecionado) return;
+    await alternarConcluido(processoSelecionado.numero_cnj, !processoSelecionado.concluido);
+  }
+
+  function selecionarProcesso(cnj) {
+    const lista = (estadoAtual && estadoAtual.banco && estadoAtual.banco.processos_recentes) || [];
+    const proc = lista.find(p => p.numero_cnj === cnj);
+    if (!proc) return;
+    processoSelecionado = proc;
+    docTipoAtivo = proc.tem_providencia ? "providencia" : "autos";
+    atualizarVisualizadorPdf();
+    renderizarExplorador();
+  }
+
+  function abrirNoVisualizador(cnj, tipo) {
+    trocarAba("processos");
+    const lista = (estadoAtual && estadoAtual.banco && estadoAtual.banco.processos_recentes) || [];
+    const proc = lista.find(p => p.numero_cnj === cnj);
+    if (!proc) return;
+    processoSelecionado = proc;
+    docTipoAtivo = tipo;
+    atualizarVisualizadorPdf();
+    renderizarExplorador();
+  }
+
+  function trocarDocVisualizador(tipo) {
+    docTipoAtivo = tipo;
+    atualizarVisualizadorPdf();
+  }
+
+  function atualizarVisualizadorPdf() {
+    const btnProv = document.getElementById("btn-ver-prov");
+    const btnAutos = document.getElementById("btn-ver-autos");
+    const btnCopiar = document.getElementById("btn-copiar-minuta");
+    const btnRegerar = document.getElementById("btn-regerar-sel");
+    const btnConcluir = document.getElementById("btn-concluir-sel");
+    const btnPasta = document.getElementById("btn-abrir-pasta-sel");
+    const btnExt = document.getElementById("btn-abrir-ext-sel");
+    const empty = document.getElementById("viewer-empty");
+    const frame = document.getElementById("pdf-frame");
+
+    const partialBanner = document.getElementById("partial-banner");
+    if (!processoSelecionado) {
+      btnProv.disabled = true;
+      btnAutos.disabled = true;
+      btnCopiar.disabled = true;
+      btnRegerar.disabled = true;
+      btnConcluir.disabled = true;
+      btnPasta.disabled = true;
+      btnExt.disabled = true;
+      partialBanner.classList.remove("show");
+      atualizarBarraNotas();
+      empty.textContent = "Selecione um processo à esquerda para visualizar a Providência (IA) ou os Autos em PDF diretamente aqui.";
+      empty.style.display = "flex";
+      frame.style.display = "none";
+      ultimaUrlPdf = "";
+      return;
+    }
+
+    const regerando = Boolean(estadoAtual && estadoAtual.regerando_cnj);
+    btnProv.disabled = !processoSelecionado.tem_providencia;
+    btnAutos.disabled = !processoSelecionado.caminho_pdf;
+    btnCopiar.disabled = !processoSelecionado.tem_providencia;
+    btnRegerar.disabled = regerando;
+    btnRegerar.textContent = (regerando && estadoAtual.regerando_cnj === processoSelecionado.numero_cnj) ? "⏳ Regerando..." : "🔄 Regerar IA";
+    btnConcluir.disabled = false;
+    btnConcluir.textContent = processoSelecionado.concluido ? "↩ Reabrir" : "✓ Concluir";
+    btnConcluir.className = "btn-sm " + (processoSelecionado.concluido ? "reopen" : "done");
+    btnPasta.disabled = !processoSelecionado.pasta;
+    btnExt.disabled = false;
+    if (processoSelecionado.recortado && processoSelecionado.total_paginas > 0) {
+      const qtd = Math.max(1, processoSelecionado.pagina_fim - processoSelecionado.pagina_inicio + 1);
+      partialBanner.textContent = `✂ Documento parcial (recortado): foram baixadas apenas as últimas ${qtd} páginas (págs. ${processoSelecionado.pagina_inicio} a ${processoSelecionado.pagina_fim} de ${processoSelecionado.total_paginas} dos autos).`;
+      partialBanner.classList.add("show");
+    } else {
+      partialBanner.classList.remove("show");
+    }
+    tagsEditando = [...(processoSelecionado.etiquetas || [])];
+    atualizarBarraNotas();
+
+    btnProv.classList.toggle("active", docTipoAtivo === "providencia");
+    btnAutos.classList.toggle("active", docTipoAtivo === "autos");
+
+    const caminho = docTipoAtivo === "providencia"
+      ? processoSelecionado.caminho_providencia
+      : processoSelecionado.caminho_pdf;
+
+    if (!caminho) {
+      empty.textContent = "Este documento ainda não está disponível para o processo selecionado.";
+      empty.style.display = "flex";
+      frame.style.display = "none";
+      ultimaUrlPdf = "";
+      return;
+    }
+
+    const url = "/api/pdf?caminho=" + encodeURIComponent(caminho);
+    empty.style.display = "none";
+    frame.style.display = "block";
+    if (ultimaUrlPdf !== url) {
+      ultimaUrlPdf = url;
+      frame.src = url;
+    }
+  }
+
+  function abrirPastaSelecionada() {
+    if (processoSelecionado && processoSelecionado.pasta) abrirCaminho(processoSelecionado.pasta);
+  }
+
+  function abrirDocExterno() {
+    if (!processoSelecionado) return;
+    const c = docTipoAtivo === "providencia" ? processoSelecionado.caminho_providencia : processoSelecionado.caminho_pdf;
+    if (c) abrirCaminho(c);
+  }
+
+  function renderizarExplorador() {
+    if (!estadoAtual) return;
+    const todos = (estadoAtual.banco && estadoAtual.banco.processos_recentes) || [];
+    const filasCfg = estadoAtual.filas || [];
+    const termo = (document.getElementById("busca-cnj").value || "").trim().toLowerCase();
+
+    // Atualiza contadores de Em aberto / Concluídos / Todos
+    const abertos = todos.filter(p => !p.concluido);
+    const concluidos = todos.filter(p => p.concluido);
+    document.getElementById("st-aberto").textContent = `Em aberto (${abertos.length})`;
+    document.getElementById("st-concluido").textContent = `Concluídos (${concluidos.length})`;
+    document.getElementById("st-todos").textContent = `Todos (${todos.length})`;
+
+    const baseStatus = filtroStatus === "aberto" ? abertos : (filtroStatus === "concluido" ? concluidos : todos);
+
+    // Atualiza pills de filtro por fila com contadores (respeitando o filtro de status!)
+    const bar = document.getElementById("filter-bar");
+    const inputBusca = document.getElementById("busca-cnj");
+    const contagem = {};
+    baseStatus.forEach(p => { contagem[p.fila_id] = (contagem[p.fila_id] || 0) + 1; });
+
+    const botoesHtml = [
+      `<button class="filter-pill ${filtroFila === "todas" ? "active" : ""}" onclick="selecionarFiltroFila('todas')">Todas (${baseStatus.length})</button>`,
+      ...filasCfg.map(f =>
+        `<button class="filter-pill ${filtroFila === f.id ? "active" : ""}" onclick="selecionarFiltroFila('${escapeHtml(f.id)}')">${escapeHtml(f.nome)} (${contagem[f.id] || 0})</button>`
+      ),
+    ].join("");
+    bar.querySelectorAll(".filter-pill").forEach(el => el.remove());
+    inputBusca.insertAdjacentHTML("beforebegin", botoesHtml);
+
+    // Filtra lista
+    const filtrados = baseStatus.filter(p => {
+      if (filtroFila !== "todas" && p.fila_id !== filtroFila) return false;
+      if (termo && !p.numero_cnj.toLowerCase().includes(termo)) return false;
+      return true;
+    });
+
+    const listEl = document.getElementById("proc-list");
+    if (!filtrados.length) {
+      listEl.innerHTML = '<div style="padding:16px; color:#64748b; text-align:center;">Nenhum processo encontrado neste filtro.</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtrados.map(p => {
+      const sel = processoSelecionado && processoSelecionado.numero_cnj === p.numero_cnj ? "selected" : "";
+      const doneCls = p.concluido ? "is-done" : "";
+      const badge = p.concluido
+        ? '<span class="badge-done">✓ Concluído</span>'
+        : (p.tem_providencia
+            ? '<span class="badge-ok">Providência OK</span>'
+            : '<span class="badge-pend">Sem Providência</span>');
+      const alertasHtml = (p.alertas_triagem || []).map(a => {
+        const cls = a.includes("Prescri") ? "presc" : (a.includes("Prioridade") ? "prio" : "");
+        return `<span class="tri-badge ${cls}">${escapeHtml(a)}</span>`;
+      }).join("");
+      const tagsHtml = (p.etiquetas || []).map(t => `<span class="user-tag">${escapeHtml(t)}</span>`).join("");
+      const cutBadge = p.recortado
+        ? `<span class="badge-cut" title="Baixadas págs. ${p.pagina_inicio} a ${p.pagina_fim} de ${p.total_paginas}">✂ Parcial (${p.pagina_inicio}–${p.pagina_fim}/${p.total_paginas})</span>`
+        : "";
+      const extras = (alertasHtml || tagsHtml) ? `<div class="tags-row">${alertasHtml}${tagsHtml}</div>` : "";
+      return `
+        <div class="proc-item ${sel} ${doneCls}" onclick='selecionarProcesso(${JSON.stringify(p.numero_cnj)})'>
+          <div class="proc-cnj">${escapeHtml(p.numero_cnj)}${cutBadge}</div>
+          <div class="proc-meta">
+            <span>${escapeHtml(p.fila_nome)}</span>
+            <span>${formatarTamanho(p.tamanho_kb)}</span>
+          </div>
+          <div class="proc-meta" style="margin-top:5px;">
+            <span>${escapeHtml(p.baixado_em.replace("T", " "))}</span>
+            ${badge}
+          </div>
+          ${extras}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function cancelarContagemRetornoSaj() {
+    if (retornoSajTimer) {
+      clearInterval(retornoSajTimer);
+      retornoSajTimer = null;
+    }
+    document.getElementById("saj-return-bar").classList.remove("show");
+  }
+
+  async function voltarParaSajAgora() {
+    cancelarContagemRetornoSaj();
+    try {
+      await fetch("/api/minimizar", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+    } catch (e) {}
+  }
+
+  function iniciarContagemRetornoSaj(enviarMinimizarAoFim = true) {
+    if (!document.getElementById("chk-minimizar").checked) return;
+    if (retornoSajTimer) return;
+    retornoSajRestante = 5;
+    document.getElementById("saj-countdown").textContent = String(retornoSajRestante);
+    document.getElementById("saj-return-bar").classList.add("show");
+    retornoSajTimer = setInterval(async () => {
+      retornoSajRestante -= 1;
+      if (retornoSajRestante <= 0) {
+        cancelarContagemRetornoSaj();
+        if (enviarMinimizarAoFim && estadoAtual && estadoAtual.executando && estadoAtual.em_fase1_saj) {
+          await voltarParaSajAgora();
+        }
+      } else {
+        document.getElementById("saj-countdown").textContent = String(retornoSajRestante);
+      }
+    }, 1000);
+  }
+
+  async function pararAcaoSemConfirmacao() {
+    cancelarContagemRetornoSaj();
+    const r = await fetch("/api/parar", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+    const d = await r.json();
+    showToast(d.mensagem);
+    await atualizarEstado();
+  }
+
+  function checarRetornoAoFocar() {
+    if (!document.hidden && estadoAtual && estadoAtual.executando && estadoAtual.em_fase1_saj) {
+      iniciarContagemRetornoSaj(true);
+    }
+  }
+  window.addEventListener("focus", checarRetornoAoFocar);
+  document.addEventListener("visibilitychange", checarRetornoAoFocar);
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3800);
+  }
+
+  function formatarTempo(seg) {
+    const m = Math.floor(seg / 60);
+    const s = seg % 60;
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  function formatarTamanho(kb) {
+    if (kb >= 1024) return (kb / 1024).toFixed(1) + " MB";
+    return Math.round(kb) + " KB";
+  }
+
+  function toggleLogs() {
+    logsAbertos = !logsAbertos;
+    document.getElementById("log-box").classList.toggle("open", logsAbertos);
+    document.getElementById("btn-toggle-log").textContent = logsAbertos ? "Ocultar Logs" : "Mostrar Logs";
+  }
+
+  async function verificarSistema() {
+    try {
+      const r = await fetch("/api/verificar", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+      const d = await r.json();
+      if (d.ok) {
+        aplicarPrerequisitos(d.prerequisitos);
+        showToast("Status de VPN e SAJ atualizado.");
+      }
+    } catch (e) {
+      showToast("Erro ao verificar sistema.");
+    }
+  }
+
+  async function iniciarAcao(acao) {
+    const minimizar = document.getElementById("chk-minimizar").checked;
+    try {
+      const r = await fetch("/api/acao", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ acao, minimizar_fase1: minimizar }),
+      });
+      const d = await r.json();
+      showToast(d.mensagem || (d.ok ? "Iniciado!" : "Não foi possível iniciar."));
+      if (d.ok && minimizar && ["executar_tudo", "baixar_saj", "dry_run"].includes(acao)) {
+        iniciarContagemRetornoSaj(false);
+      }
+      await atualizarEstado();
+    } catch (e) {
+      showToast("Erro de comunicação com o servidor local.");
+    }
+  }
+
+  async function pararAcao() {
+    if (!confirm("Deseja realmente interromper a execução atual?")) return;
+    const r = await fetch("/api/parar", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+    const d = await r.json();
+    showToast(d.mensagem);
+    await atualizarEstado();
+  }
+
+  async function abrirCaminho(caminho) {
+    const r = await fetch("/api/abrir", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ caminho }),
+    });
+    const d = await r.json();
+    if (!d.ok) showToast(d.mensagem);
+  }
+
+  function aplicarPrerequisitos(pre) {
+    const dotVpn = document.getElementById("dot-vpn");
+    const txtVpn = document.getElementById("txt-vpn");
+    dotVpn.className = "dot " + (pre.vpn_ok ? "ok" : "err");
+    txtVpn.textContent = "VPN: " + (pre.vpn_ok ? "Conectada" : "Desconectada");
+    document.getElementById("pill-vpn").title = pre.vpn_detalhe + " (" + pre.verificado_em + ")";
+
+    const dotSaj = document.getElementById("dot-saj");
+    const txtSaj = document.getElementById("txt-saj");
+    dotSaj.className = "dot " + (pre.saj_ok ? "ok" : "err");
+    txtSaj.textContent = "SAJ/PG5: " + (pre.saj_ok ? "Pronto" : "Indisponível");
+    document.getElementById("pill-saj").title = pre.saj_detalhe + " (" + pre.verificado_em + ")";
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+
+  function renderizar(d) {
+    estadoAtual = d;
+    if (!d.executando || !d.em_fase1_saj) {
+      cancelarContagemRetornoSaj();
+    }
+    aplicarPrerequisitos(d.prerequisitos);
+
+    // Botões
+    ["btn-tudo", "btn-saj", "btn-ia", "btn-dry"].forEach(id => {
+      document.getElementById(id).disabled = d.executando;
+    });
+    document.getElementById("btn-parar").disabled = !d.executando;
+
+    // Banner
+    const banner = document.getElementById("live-banner");
+    banner.className = "live-banner";
+    if (d.executando) banner.classList.add("running");
+    else if (d.ultimo_codigo === 0) banner.classList.add("done-ok");
+    else if (d.ultimo_codigo !== null) banner.classList.add("done-err");
+
+    document.getElementById("fase-txt").textContent = d.fase_atual || "Aguardando comando";
+    let sub = "Pronto para executar.";
+    if (d.executando) {
+      sub = [d.processo_atual ? "Processo: " + d.processo_atual : "", d.progresso_pdf].filter(Boolean).join(" • ") || "Processando...";
+    } else if (d.fim_em) {
+      sub = `Última execução: ${d.inicio_em} → ${d.fim_em}`;
+    }
+    document.getElementById("sub-txt").textContent = sub;
+    document.getElementById("timer-badge").textContent = d.executando ? formatarTempo(d.duracao_segundos) : (d.fim_em || "--:--");
+
+    // KPIs
+    document.getElementById("kpi-baixados").textContent = d.resumo.baixados;
+    document.getElementById("kpi-total-pdfs").textContent = "Total no banco: " + d.banco.total_processos;
+    document.getElementById("kpi-provs").textContent = d.resumo.providencias;
+    document.getElementById("kpi-total-provs").textContent = "Total no banco: " + d.banco.total_providencias;
+    document.getElementById("kpi-ignorados").textContent = d.resumo.ignorados;
+    document.getElementById("kpi-erros").textContent = d.resumo.erros;
+    document.getElementById("kpi-ia-sub").textContent = `Fase 2 (IA): ${d.ia.gerados}/${d.ia.pendentes} geradas`;
+
+    // Filas
+    const qGrid = document.getElementById("queues-grid");
+    qGrid.innerHTML = d.filas.map(f => {
+      const pct = f.alvo > 0 ? Math.min(100, Math.round((f.baixados / f.alvo) * 100)) : 0;
+      const labelStatus = {pendente:"Aguardando", em_andamento:"Em andamento", concluida:"Concluída", erro:"Com alertas"}[f.status] || f.status;
+      return `
+        <div class="queue-box">
+          <div class="queue-top">
+            <span class="queue-name">${escapeHtml(f.nome)}</span>
+            <span class="q-tag ${escapeHtml(f.status)}">${labelStatus}</span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div class="queue-meta">
+            <span><strong>${f.baixados}</strong> / ${f.alvo} baixados</span>
+            <span>Ignorados: ${f.ignorados} • Erros: ${f.erros}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    // Tabela de processos
+    const tbody = document.getElementById("tbody-processos");
+    const ocultarConc = document.getElementById("chk-ocultar-concluidos").checked;
+    const listaBruta = d.banco.processos_recentes || [];
+    const lista = ocultarConc ? listaBruta.filter(p => !p.concluido) : listaBruta;
+    if (!lista.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:#64748b;">Nenhum processo em aberto neste momento.</td></tr>';
+    } else {
+      tbody.innerHTML = lista.map(p => {
+        const badge = p.concluido
+          ? '<span class="badge-done">✓ Concluído</span>'
+          : (p.tem_providencia
+              ? '<span class="badge-ok">Gerada</span>'
+              : '<span class="badge-pend">Pendente</span>');
+        const btnProv = p.tem_providencia
+          ? `<button class="btn-sm prov" onclick='abrirNoVisualizador(${JSON.stringify(p.numero_cnj)}, "providencia")'>Ver Providência</button>`
+          : "";
+        const btnConc = p.concluido
+          ? `<button class="btn-sm reopen" onclick='alternarConcluido(${JSON.stringify(p.numero_cnj)}, false)'>↩ Reabrir</button>`
+          : `<button class="btn-sm done" onclick='alternarConcluido(${JSON.stringify(p.numero_cnj)}, true)'>✓ Concluir</button>`;
+        const cutTag = p.recortado
+          ? `<span class="badge-cut" title="Baixadas págs. ${p.pagina_inicio} a ${p.pagina_fim} de ${p.total_paginas}">✂ Parcial</span>`
+          : "";
+        return `
+          <tr>
+            <td class="mono">${escapeHtml(p.numero_cnj)}${cutTag}</td>
+            <td>${escapeHtml(p.fila_nome)}</td>
+            <td>${formatarTamanho(p.tamanho_kb)}</td>
+            <td class="mono">${escapeHtml(p.baixado_em.replace("T", " "))}</td>
+            <td>${badge}</td>
+            <td class="row-actions">
+              <button class="btn-sm" onclick='abrirCaminho(${JSON.stringify(p.pasta)})'>Pasta</button>
+              <button class="btn-sm" onclick='abrirNoVisualizador(${JSON.stringify(p.numero_cnj)}, "autos")'>Ver Autos</button>
+              ${btnProv}
+              ${btnConc}
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Atualiza aba de processos se estiver aberta e recarrega PDF se uma regeração terminou
+    if (processoSelecionado && d.banco && d.banco.processos_recentes) {
+      const atualizado = d.banco.processos_recentes.find(p => p.numero_cnj === processoSelecionado.numero_cnj);
+      if (atualizado) processoSelecionado = atualizado;
+    }
+    if (ultimoRegerando && !d.regerando_cnj) {
+      showToast(`Providência de ${ultimoRegerando} atualizada!`);
+      if (processoSelecionado && processoSelecionado.numero_cnj === ultimoRegerando) {
+        ultimaUrlPdf = "";
+        docTipoAtivo = "providencia";
+        atualizarVisualizadorPdf();
+      }
+    }
+    ultimoRegerando = d.regerando_cnj || "";
+    if (abaAtiva === "processos") {
+      renderizarExplorador();
+      atualizarVisualizadorPdf();
+    }
+
+    // Logs
+    if (logsAbertos) {
+      const lb = document.getElementById("log-box");
+      lb.innerHTML = (d.logs || []).map(l =>
+        `<div class="log-line ${escapeHtml(l.nivel)}">[${escapeHtml(l.hora)}] ${escapeHtml(l.texto)}</div>`
+      ).join("") || '<div style="color:#94a3b8;">Sem logs nesta sessão.</div>';
+      lb.scrollTop = lb.scrollHeight;
+    }
+  }
+
+  async function atualizarEstado() {
+    try {
+      const r = await fetch("/api/estado");
+      const d = await r.json();
+      renderizar(d);
+    } catch (e) {
+      // servidor temporariamente indisponível
+    }
+  }
+
+  atualizarEstado();
+  setInterval(atualizarEstado, 1500);
+</script>
+</body>
+</html>

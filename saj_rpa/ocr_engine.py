@@ -437,6 +437,7 @@ class WindowsOcrWorker:
         padroes_alocado: list[str],
         limiar_tinta: float = 0.012,
         use_screen: bool = True,
+        col_alocado_fallback: tuple[float, float] | None = None,
     ) -> GridScanResult:
         """Lê cabeçalhos e linhas visíveis da TspDxDBGrid em 3x, com fallback dedicado para a linha 0
         caso o retângulo pontilhado de foco oculte o primeiro CNJ no OCR da grade inteira."""
@@ -493,6 +494,61 @@ class WindowsOcrWorker:
                     alocado_vazio=vazio0,
                 )
                 res.rows.insert(0, row0)
+
+        # Fallback dedicado no recorte do cabeçalho (55px em 3x) ANTES de qualquer rolagem horizontal:
+        # em grades largas e densas (ex.: Concluso para Despacho), o OCR da grade inteira pode omitir
+        # 'Alocado para' mesmo quando a coluna já está totalmente visível na tela.
+        if res.col_alocado is None and res.rows:
+            col_aloc_hdr, hdrs_crop, rows_atualizadas = self.detectar_coluna_alocado_e_avaliar(
+                hwnd_grid=hwnd_grid,
+                rows_fase1=res.rows,
+                padroes_alocado=padroes_alocado,
+                limiar_tinta=limiar_tinta,
+                use_screen=use_screen,
+            )
+            if col_aloc_hdr is not None:
+                res.col_alocado = col_aloc_hdr
+                res.rows = rows_atualizadas
+                for h in hdrs_crop:
+                    if h not in res.raw_headers:
+                        res.raw_headers.append(h)
+
+        # Se ainda não detectou no cabeçalho mas já conhecemos a faixa X exata da coluna nesta
+        # mesma fila/largura de grade (ex.: página 2 após pagedown vertical), reutiliza-a!
+        if res.col_alocado is None and col_alocado_fallback is not None and res.rows:
+            x1, x2 = col_alocado_fallback
+            boxes = [
+                (int(x1), int(max(0, r.y_top - 2)), int(x2), int(min(height, r.y_bottom + 2)))
+                for r in res.rows
+            ]
+            ratios = self.ink_boxes(hwnd_grid, boxes, use_screen=use_screen)
+            atualizadas: list[GridRow] = []
+            for idx, r in enumerate(res.rows):
+                palavras_cel = [
+                    w
+                    for ln in lines
+                    for w in ln.words
+                    if x1 <= w.cx <= x2 and (r.y_top - 4) <= w.cy <= (r.y_bottom + 4)
+                ]
+                palavras_cel.sort(key=lambda w: w.x)
+                txt_aloc = " ".join(w.text for w in palavras_cel).strip()
+                ratio = ratios[idx] if idx < len(ratios) else 0.0
+                vazio = (len(txt_aloc) == 0) and (ratio < limiar_tinta)
+                atualizadas.append(
+                    GridRow(
+                        cnj=r.cnj,
+                        y_top=r.y_top,
+                        y_bottom=r.y_bottom,
+                        y_center=r.y_center,
+                        x_processo=r.x_processo,
+                        alocado_texto=txt_aloc,
+                        ink_ratio=ratio,
+                        alocado_vazio=vazio,
+                    )
+                )
+            res.col_alocado = col_alocado_fallback
+            res.rows = atualizadas
+
         return res
 
     def detectar_coluna_alocado_e_avaliar(
@@ -503,12 +559,17 @@ class WindowsOcrWorker:
         limiar_tinta: float = 0.012,
         use_screen: bool = True,
     ) -> tuple[tuple[float, float] | None, list[str], list[GridRow]]:
-        """Fase 2 (após rolagem horizontal): usa recorte dedicado do cabeçalho (3x) para localizar 'Alocado para'
+        """Fase 2 (ou fallback dedicado): usa recorte do cabeçalho (0..55px em 3x) para localizar 'Alocado para'
         e avalia texto OCR + tinta em cada faixa Y capturada na Fase 1."""
         width, _, hdr_lines = self.ocr_hwnd(
-            hwnd_grid, crop=(0, 18, 4000, 34), scale=3, use_screen=use_screen
+            hwnd_grid, crop=(0, 0, 4000, 55), scale=3, use_screen=use_screen
         )
-        col_aloc, raw_headers = localizar_coluna_cabecalho_crop(hdr_lines, width, padroes_alocado)
+        # Mantém margem de 55px para o Windows OCR ler perfeitamente, mas descarta a barra superior
+        # "Arraste um cabeçalho de coluna aqui..." (y < 20) antes de localizar as colunas.
+        hdr_lines_filtradas = [ln for ln in hdr_lines if ln.y >= 20.0]
+        col_aloc, raw_headers = localizar_coluna_cabecalho_crop(
+            hdr_lines_filtradas or hdr_lines, width, padroes_alocado
+        )
         if col_aloc is None:
             return None, raw_headers, rows_fase1
 

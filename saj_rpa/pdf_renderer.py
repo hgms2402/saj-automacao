@@ -80,6 +80,11 @@ def markdown_para_html(md_texto: str) -> str:
             fechar_todas_listas()
             continue
 
+        if s.startswith("```"):
+            fechar_paragrafo()
+            fechar_todas_listas()
+            continue
+
         if re.match(r"^-{3,}$|^\*{3,}$", s):
             fechar_paragrafo()
             fechar_todas_listas()

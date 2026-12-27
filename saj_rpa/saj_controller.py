@@ -26,6 +26,10 @@ from . import win32_engine as w32
 logger = logging.getLogger(__name__)
 
 
+class ProcessoSuspensoError(Exception):
+    """Indica que o SAJ exibiu alerta de processo suspenso e o robô optou por 'Não'."""
+
+
 @dataclass
 class ResumoFila:
     fila_id: str
@@ -33,6 +37,7 @@ class ResumoFila:
     alvo: int
     encontrados_vazios: int = 0
     ignorados_ja_baixados: int = 0
+    ignorados_suspensos: int = 0
     baixados: int = 0
     erros: int = 0
     observacao: str = ""
@@ -64,12 +69,25 @@ def _corresponder_linha_fila(texto_linha: str, padroes: list[str]) -> int:
 
 
 def _validar_pdf_pronto(caminho: Path, timeout: float) -> tuple[bool, int]:
-    """Aguarda o PDF existir, começar com %PDF- e estabilizar de tamanho em disco."""
+    """Aguarda o PDF existir, começar com %PDF- e estabilizar de tamanho em disco.
+
+    Se o arquivo continuar crescendo em disco quando o timeout base vencer, estende a espera
+    enquanto houver escrita ativa (até o teto de segurança).
+    """
     inicio = time.monotonic()
+    timeout_max = max(timeout * 2.0, 2400.0)
     tamanho_anterior = -1
     estavel_desde: float | None = None
+    ultimo_crescimento = inicio
 
-    while time.monotonic() - inicio < timeout:
+    while True:
+        agora = time.monotonic()
+        decorrido = agora - inicio
+        if decorrido >= timeout_max:
+            break
+        if decorrido >= timeout and (agora - ultimo_crescimento) > 120.0:
+            break
+
         if caminho.exists():
             try:
                 tam = caminho.stat().st_size
@@ -79,14 +97,17 @@ def _validar_pdf_pronto(caminho: Path, timeout: float) -> tuple[bool, int]:
                     if cabecalho == b"%PDF-":
                         if tam == tamanho_anterior:
                             if estavel_desde is None:
-                                estavel_desde = time.monotonic()
-                            elif time.monotonic() - estavel_desde >= 1.2:
+                                estavel_desde = agora
+                            elif agora - estavel_desde >= 1.2:
                                 return True, tam
                         else:
+                            if tam > tamanho_anterior:
+                                ultimo_crescimento = agora
                             tamanho_anterior = tam
                             estavel_desde = None
             except OSError:
                 # Arquivo ainda bloqueado para escrita pelo SAJ
+                ultimo_crescimento = agora
                 estavel_desde = None
         time.sleep(0.4)
 
@@ -340,7 +361,12 @@ class SAJController:
             time.sleep(0.3)
         return True
 
-    def _escanear_grade_com_alocado(self, grade: w32.WindowInfo, limiar_tinta: float) -> GridScanResult:
+    def _escanear_grade_com_alocado(
+        self,
+        grade: w32.WindowInfo,
+        limiar_tinta: float,
+        col_alocado_fallback: tuple[float, float] | None = None,
+    ) -> GridScanResult:
         """Lê a grade em 1 fase (tela larga) ou em 2 fases via WM_HSCROLL (tela dividida Dois em Um)."""
         w32.rolar_horizontal(grade.hwnd, "left", pausa=0.2)
         scan: GridScanResult = self.ocr.scan_grid(
@@ -348,6 +374,7 @@ class SAJController:
             padroes_processo=self.cfg.filtro["padroes_coluna_processo"],
             padroes_alocado=self.cfg.filtro["padroes_coluna_alocado"],
             limiar_tinta=limiar_tinta,
+            col_alocado_fallback=col_alocado_fallback,
         )
         if scan.col_alocado is not None or not scan.rows:
             return scan
@@ -440,7 +467,78 @@ class SAJController:
         # Fallback: tenta barra de título da janela
         return extrair_cnj(autos.title)
 
-    def _abrir_visualizacao_autos(self, cnj_esperado: str) -> w32.WindowInfo:
+    def _tratar_popups_intermediarios(self) -> bool:
+        """Detecta e confirma popups intermediários do SAJ (ex.: 'processo suspenso, deseja continuar?').
+
+        Retorna True se algum popup foi tratado.
+        - Confirma diálogos de aviso/confirmação ('suspenso', 'deseja continuar', 'ok') para não travar
+          nem acionar indevidamente o Circuit Breaker.
+        - Nunca confirma 'Deseja abrir/visualizar o arquivo?' (clica em 'Não').
+        """
+        for w in w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True):
+            if w.class_name not in {"TMessageForm", "#32770"}:
+                continue
+            filhos = w32.enumerar_filhos(w.hwnd, somente_visiveis=True)
+            # Não confundir com diálogo Salvar como (#32770 com campo Edit)
+            if w.class_name == "#32770" and any(f.class_name == "Edit" for f in filhos):
+                continue
+
+            texto_total = normalizar_texto(
+                w.title + " " + " ".join(w32.send_wm_gettext(f.hwnd) for f in filhos)
+            )
+            if w.class_name == "TMessageForm":
+                # Em Delphi VCL (MessageDlg), o texto da mensagem fica em TLabel sem HWND próprio
+                try:
+                    _, _, linhas = self.ocr.ocr_hwnd(w.hwnd, scale=2)
+                    texto_ocr = normalizar_texto(" ".join(ln.text for ln in linhas))
+                    texto_total = f"{texto_total} {texto_ocr}".strip()
+                except Exception:
+                    pass
+
+            botoes = {
+                normalizar_texto(f.title.replace("&", "")): f
+                for f in filhos
+                if any(k in f.class_name.lower() for k in ("button", "bitbtn"))
+            }
+
+            if any(
+                k in texto_total
+                for k in ("deseja abrir", "deseja abri", "abrir o arquivo", "abrir o pdf", "visualizar o arquivo", "salvo com sucesso", "gerado com sucesso")
+            ):
+                alvo_nao = botoes.get("nao") or botoes.get("no")
+                if alvo_nao:
+                    logger.info("Diálogo 'Deseja abrir PDF?' detectado ('%s') — clicando em 'Não'.", w.title)
+                    w32.focar_janela(w.hwnd)
+                    time.sleep(0.1)
+                    w32.clicar(*alvo_nao.center)
+                    time.sleep(0.35)
+                    return True
+                continue
+
+            alvo_confirmar = botoes.get("sim") or botoes.get("yes") or botoes.get("ok")
+            if alvo_confirmar and any(
+                k in texto_total
+                for k in ("suspenso", "deseja continuar", "confirmacao", "aviso", "atencao", "informacao", "prosseguir")
+            ):
+                logger.info(
+                    "Popup intermediário do SAJ detectado ('%s' / %s) — confirmando automaticamente para prosseguir.",
+                    w.title,
+                    w.class_name,
+                )
+                w32.focar_janela(w.hwnd)
+                time.sleep(0.1)
+                w32.clicar(*alvo_confirmar.center)
+                time.sleep(0.45)
+                return True
+
+        return False
+
+    def _abrir_visualizacao_autos(
+        self,
+        cnj_esperado: str,
+        menu_hwnd: int | None = None,
+        ponto_clique_grade: tuple[int, int] | None = None,
+    ) -> w32.WindowInfo:
         autos_antes = self.localizar_janela_autos()
         # IMPORTANTE: não focar autos_antes aqui para NÃO roubar o foco da grade antes de enviar F12!
         tecla = self.cfg.saj.get("abrir_autos_tecla", "F12")
@@ -449,15 +547,22 @@ class SAJController:
         espera_pos = float(self.cfg.saj.get("espera_pos_abrir_autos_segundos", 5.0))
         timeout = float(self.cfg.saj.get("timeout_abrir_autos_segundos", 120))
         inicio = time.monotonic()
+        ultimo_reenvio = inicio
+        tentativa_f12 = 1
+        ultimo_cnj_lido: str | None = None
 
         # Aguarda um breve tempo inicial para o SAJ iniciar a abertura/troca dos autos sem interromper o VCL
         time.sleep(1.5)
 
         while time.monotonic() - inicio < timeout:
+            if self._tratar_popups_intermediarios():
+                time.sleep(0.8)
+                continue
             autos = self.localizar_janela_autos()
             if autos is not None:
                 self._aplicar_layout_fixo(autos.hwnd, "autos_rect")
                 cnj_atual = self._ler_cnj_em_autos(autos, focar=True)
+                ultimo_cnj_lido = cnj_atual
                 logger.debug("Visualização de Autos aberta — CNJ lido=%s | esperado=%s", cnj_atual, cnj_esperado)
                 # Compara o prefixo único NNNNNNN-DD.AAAA (caixa preta nítida); a caixa '8.02.0046' fica em cinza claro
                 # e o dígito '8' pode ser lido como '3' pelo OCR.
@@ -477,9 +582,45 @@ class SAJController:
                     )
                     time.sleep(espera_pos)
                     return w32.info_janela(autos.hwnd)
+
+            # Autorrecuperação: se após 12s a janela de Autos ainda não trocou para o CNJ esperado,
+            # devolve o foco ao Fluxo de Trabalho, reclica na linha e reenvia F12 (até 3 tentativas).
+            agora = time.monotonic()
+            if (
+                tentativa_f12 < 3
+                and menu_hwnd is not None
+                and ponto_clique_grade is not None
+                and (agora - ultimo_reenvio) >= 12.0
+            ):
+                tentativa_f12 += 1
+                ultimo_reenvio = agora
+                logger.info(
+                    "Visualização de Autos ainda não mudou para %s (lido=%s); reenviando clique + %s (tentativa %d/3)...",
+                    cnj_esperado,
+                    ultimo_cnj_lido,
+                    tecla,
+                    tentativa_f12,
+                )
+                # Na 3ª tentativa, fecha a janela antiga de Autos para forçar abertura limpa
+                if tentativa_f12 == 3 and autos is not None and w32.is_window_visible(autos.hwnd):
+                    logger.info("Fechando Visualização de Autos anterior para forçar abertura limpa de %s.", cnj_esperado)
+                    w32.fechar_janela(autos.hwnd)
+                    time.sleep(0.8)
+                    autos_antes = None
+                w32.focar_janela(menu_hwnd)
+                time.sleep(0.35)
+                w32.clicar(ponto_clique_grade[0], ponto_clique_grade[1])
+                time.sleep(0.6)
+                w32.pressionar_tecla(tecla)
+                time.sleep(1.2)
+                continue
+
             time.sleep(0.7)
 
-        raise TimeoutError(f"Timeout ({timeout}s) aguardando 'Visualização de Autos' carregar para {cnj_esperado}.")
+        raise TimeoutError(
+            f"Timeout ({timeout}s) aguardando 'Visualização de Autos' carregar para {cnj_esperado} "
+            f"(último CNJ lido na janela: {ultimo_cnj_lido})."
+        )
 
     def _clicar_imprimir_em_autos(self, autos: w32.WindowInfo, aguardar_habilitar: float = 12.0, usar_atalho: bool = False) -> None:
         w32.focar_janela(autos.hwnd)
@@ -496,9 +637,13 @@ class SAJController:
         while time.monotonic() - inicio < aguardar_habilitar:
             autos = w32.info_janela(autos.hwnd)
             crop_y = max(0, autos.height - 48)
-            _, _, bot_linhas = self.ocr.ocr_hwnd(
-                autos.hwnd, crop=(0, crop_y, autos.width, autos.height - crop_y), scale=2
-            )
+            try:
+                _, _, bot_linhas = self.ocr.ocr_hwnd(
+                    autos.hwnd, crop=(0, crop_y, autos.width, autos.height - crop_y), scale=2
+                )
+            except Exception:
+                time.sleep(0.4)
+                continue
             logger.debug("Rodapé Visualização de Autos OCR: %s", [l.text for l in bot_linhas])
             for ln in bot_linhas:
                 for wd in ln.words:
@@ -543,6 +688,8 @@ class SAJController:
         while time.monotonic() - inicio < timeout:
             if self._tratar_reconexao_saj():
                 continue
+            if self._tratar_popups_intermediarios():
+                continue
             for w in w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True):
                 if w.class_name == classe_calibrada:
                     return w
@@ -564,19 +711,99 @@ class SAJController:
             "Execute 'python main.py --calibrar' para gravar a posição exata dos botões."
         )
 
-    def _clicar_salvar_pdf(self, win_imp: w32.WindowInfo) -> None:
+    def _configurar_intervalo_paginas(self, win_imp: w32.WindowInfo) -> tuple[int, int, int, bool]:
+        """Inspeciona o total de páginas via TRadioButton 'Páginas'.
+
+        Se total_paginas <= limite_paginas_completo (padrão 1000), baixa TUDO ('Todas').
+        Se total_paginas > limite_paginas_completo, baixa apenas as últimas N páginas (padrão 300).
+        Retorna (total_paginas, pagina_inicio, pagina_fim, recortado).
+        """
+        limite_completo = int(self.cfg.saj.get("limite_paginas_completo", 1000) or 0)
+        paginas_finais = int(self.cfg.saj.get("paginas_finais_quando_exceder", 300) or 300)
+        filhos = w32.enumerar_filhos(win_imp.hwnd, somente_visiveis=True)
+        rb_todas = next(
+            (f for f in filhos if f.class_name == "TRadioButton" and normalizar_texto(f.title.replace("&", "")) == "todas"),
+            None,
+        )
+        rb_paginas = next(
+            (f for f in filhos if f.class_name == "TRadioButton" and normalizar_texto(f.title.replace("&", "")) == "paginas"),
+            None,
+        )
+
+        if rb_paginas is None or limite_completo <= 0:
+            if rb_todas:
+                w32.clicar(*rb_todas.center)
+                time.sleep(0.15)
+            return 0, 0, 0, False
+
+        # Clica em 'Páginas' para o SAJ exibir os dois TEdit nativos pré-preenchidos com '1' e '<total_paginas>'
+        w32.clicar(*rb_paginas.center)
+        time.sleep(0.35)
+
+        filhos_pos = w32.enumerar_filhos(win_imp.hwnd, somente_visiveis=True)
+        edits_linha = sorted(
+            [
+                f
+                for f in filhos_pos
+                if f.class_name == "TEdit" and abs(f.top - rb_paginas.top) <= 14
+            ],
+            key=lambda f: f.left,
+        )
+        if len(edits_linha) < 2:
+            logger.debug("Campos de intervalo de páginas não encontrados; usando 'Todas'.")
+            if rb_todas:
+                w32.clicar(*rb_todas.center)
+                time.sleep(0.15)
+            return 0, 0, 0, False
+
+        edit_de, edit_ate = edits_linha[0], edits_linha[1]
+        txt_ate = w32.send_wm_gettext(edit_ate.hwnd).strip()
+        try:
+            total_paginas = int(re.sub(r"\D", "", txt_ate))
+        except ValueError:
+            total_paginas = 0
+
+        if total_paginas <= 0 or total_paginas <= limite_completo:
+            logger.info(
+                "Total de páginas do processo: %d (<= limite %d) — baixando completo ('Todas').",
+                total_paginas,
+                limite_completo,
+            )
+            if rb_todas:
+                w32.clicar(*rb_todas.center)
+                time.sleep(0.15)
+            return total_paginas, 1 if total_paginas > 0 else 0, total_paginas, False
+
+        # Processo excede limite_completo (>1000): preenche apenas as últimas paginas_finais (300)
+        qtd_recorte = max(1, min(paginas_finais, total_paginas))
+        pagina_inicio = total_paginas - qtd_recorte + 1
+        logger.info(
+            "Processo gigante (%d páginas > limite %d) — configurando intervalo para últimas %d páginas (%d a %d).",
+            total_paginas,
+            limite_completo,
+            qtd_recorte,
+            pagina_inicio,
+            total_paginas,
+        )
+        w32.clicar(*edit_de.center)
+        time.sleep(0.1)
+        w32.atalho("CTRL", "A")
+        time.sleep(0.08)
+        w32.digitar_texto(str(pagina_inicio))
+        time.sleep(0.15)
+        # Confirma que o campo foi preenchido corretamente; se necessário usa WM_SETTEXT como fallback
+        if w32.send_wm_gettext(edit_de.hwnd).strip() != str(pagina_inicio):
+            w32.send_wm_settext(edit_de.hwnd, str(pagina_inicio))
+            time.sleep(0.1)
+        return total_paginas, pagina_inicio, total_paginas, True
+
+    def _clicar_salvar_pdf(self, win_imp: w32.WindowInfo) -> tuple[int, int, int, bool]:
         w32.focar_janela(win_imp.hwnd)
         time.sleep(0.3)
         win_imp = w32.info_janela(win_imp.hwnd)
 
+        info_paginas = self._configurar_intervalo_paginas(win_imp)
         filhos = w32.enumerar_filhos(win_imp.hwnd, somente_visiveis=True)
-
-        # Garante que a opção 'Todas' (todas as páginas) esteja marcada em TffpgConfigImpressao
-        for filho in filhos:
-            if filho.class_name == "TRadioButton" and normalizar_texto(filho.title.replace("&", "")) == "todas":
-                w32.clicar(*filho.center)
-                time.sleep(0.15)
-                break
 
         # 1. Botão Win32 nativo com texto '&Salvar PDF' / 'Salvar PDF'
         for filho in filhos:
@@ -584,7 +811,7 @@ class SAJController:
             if "salvar pdf" in t or t == "pdf" or "gerar pdf" in t:
                 logger.info("Clicando botão nativo '%s' (%s).", filho.title, filho.class_name)
                 w32.clicar(*filho.center)
-                return
+                return info_paginas
 
         # 2. OCR na tela de impressão procurando 'Salvar PDF'
         _, _, linhas = self.ocr.ocr_hwnd(win_imp.hwnd, scale=2, use_screen=True)
@@ -593,25 +820,54 @@ class SAJController:
             if "salvar pdf" in t or "gerar pdf" in t or "exportar pdf" in t:
                 logger.info("Clicando 'Salvar PDF' localizado via OCR ('%s').", ln.text)
                 w32.clicar(int(win_imp.left + ln.cx), int(win_imp.top + ln.cy))
-                return
+                return info_paginas
 
         # 3. Fallback: calibração relativa salva
         rel = self.calibracao.get("botao_salvar_pdf_rel")
         if rel and len(rel) == 2:
             logger.info("Clicando 'SALVAR PDF' via calibração relativa (%d, %d).", rel[0], rel[1])
             w32.clicar(int(win_imp.left + rel[0]), int(win_imp.top + rel[1]))
-            return
+            return info_paginas
 
         raise RuntimeError(
             "Botão 'SALVAR PDF' não localizado automaticamente na tela de impressão. "
             "Execute 'python main.py --calibrar' para calibrá-lo."
         )
 
+    def _ler_assinatura_processamento(self, proc_win: w32.WindowInfo) -> str:
+        """Lê o estado atual da janela TfspProcessamento (barra de progresso + OCR) sem clicar nela."""
+        partes: list[str] = []
+        try:
+            for f in w32.enumerar_filhos(proc_win.hwnd, somente_visiveis=True):
+                if "progress" in f.class_name.lower():
+                    pos = int(w32.user32.SendMessageW(f.hwnd, 0x0408, 0, 0))  # PBM_GETPOS
+                    if pos > 0:
+                        partes.append(f"bar={pos}")
+                txt = w32.send_wm_gettext(f.hwnd).strip()
+                if txt:
+                    partes.append(txt)
+        except Exception:
+            pass
+        try:
+            _, _, linhas = self.ocr.ocr_hwnd(proc_win.hwnd, scale=2, use_screen=True)
+            texto_ocr = " ".join(ln.text.strip() for ln in linhas if ln.text.strip())
+            if texto_ocr:
+                partes.append(texto_ocr)
+        except Exception:
+            pass
+        return " | ".join(partes).strip()
+
     def _aguardar_dialogo_salvar(self, hwnds_antes: set[int]) -> w32.WindowInfo:
-        timeout = float(self.cfg.saj.get("timeout_dialogo_salvar_segundos", 1200))
+        timeout_base = float(self.cfg.saj.get("timeout_dialogo_salvar_segundos", 1200))
+        timeout_max = max(timeout_base * 3.0, 3600.0)
+        janela_progresso_ativo = 180.0  # Se houve avanço nos últimos 3 min, SAJ não está travado
         inicio = time.monotonic()
         ultimo_log_proc = 0.0
-        while time.monotonic() - inicio < timeout:
+        ultima_assinatura_proc = ""
+        ultimo_progresso_em: float | None = None
+        estendeu_logado = False
+
+        while True:
             janelas = w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True)
             for w in janelas:
                 if w.hwnd in hwnds_antes:
@@ -623,47 +879,117 @@ class SAJController:
                     if tem_edit or any(k in titulo for k in ("salvar", "save", "export", "pdf", "arquivo", "pasta", "selecionar")):
                         logger.info("Diálogo de salvamento detectado: '%s' (#32770).", w.title)
                         return w
-            # Informa no log a cada 15s enquanto o SAJ carrega página por página (TfspProcessamento)
-            if any(w.class_name in {"TfspProcessamento", "TfsajProcessamento"} for w in janelas):
-                agora = time.monotonic()
-                if agora - ultimo_log_proc >= 15.0:
-                    decorrido = int(agora - inicio)
-                    logger.info("SAJ processando páginas do PDF (TfspProcessamento)... %ds / %ds.", decorrido, int(timeout))
-                    ultimo_log_proc = agora
+
+            proc_win = next(
+                (w for w in janelas if w.class_name in {"TfspProcessamento", "TfsajProcessamento"}),
+                None,
+            )
+            agora = time.monotonic()
+            decorrido = agora - inicio
+
+            # Informa no log a cada 15s e verifica se TfspProcessamento está avançando (não congelado)
+            if proc_win is not None and (agora - ultimo_log_proc >= 15.0):
+                assinatura = self._ler_assinatura_processamento(proc_win)
+                if assinatura and assinatura != ultima_assinatura_proc:
+                    ultima_assinatura_proc = assinatura
+                    ultimo_progresso_em = agora
+                detalhe_prog = f" [{ultima_assinatura_proc[:80]}]" if ultima_assinatura_proc else ""
+                logger.info(
+                    "SAJ processando páginas do PDF (TfspProcessamento)... %ds / %ds.%s",
+                    int(decorrido),
+                    int(timeout_base),
+                    detalhe_prog,
+                )
+                ultimo_log_proc = agora
+
             # Também checa popups de confirmação intermediários (ex: "Imprimir todas as páginas?")
             self._tratar_popup_confirmacao(hwnds_antes, aceitar_padrao=True)
-            time.sleep(0.6)
-        raise TimeoutError(f"Diálogo 'Salvar como' (#32770) não apareceu dentro de {timeout}s.")
 
-    def _tratar_popup_confirmacao(self, hwnds_ignorados: set[int], aceitar_padrao: bool = False) -> None:
+            if decorrido >= timeout_max:
+                raise TimeoutError(
+                    f"Diálogo 'Salvar como' (#32770) não apareceu dentro do teto máximo de {int(timeout_max)}s."
+                )
+
+            if decorrido >= timeout_base:
+                progresso_recente = (
+                    proc_win is not None
+                    and ultimo_progresso_em is not None
+                    and (agora - ultimo_progresso_em) <= janela_progresso_ativo
+                )
+                if progresso_recente:
+                    if not estendeu_logado:
+                        logger.info(
+                            "Timeout base (%ds) atingido, mas TfspProcessamento segue avançando ('%s') — "
+                            "estendendo espera automaticamente (teto %ds).",
+                            int(timeout_base),
+                            ultima_assinatura_proc[:80],
+                            int(timeout_max),
+                        )
+                        estendeu_logado = True
+                else:
+                    raise TimeoutError(
+                        f"Diálogo 'Salvar como' (#32770) não apareceu dentro de {timeout_base}s "
+                        f"(sem progresso ativo em TfspProcessamento)."
+                    )
+
+            time.sleep(0.6)
+
+    def _tratar_popup_confirmacao(self, hwnds_ignorados: set[int], aceitar_padrao: bool = False) -> bool:
         """Fecha popups auxiliares como 'Deseja abrir o arquivo?' (clica Não) ou 'Substituir?' (clica Sim)."""
+        tratou = False
         for w in w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True):
             if w.hwnd in hwnds_ignorados:
                 continue
             if w.class_name not in {"#32770", "TMessageForm"}:
                 continue
             filhos = w32.enumerar_filhos(w.hwnd, somente_visiveis=True)
+            if w.class_name == "#32770" and any(f.class_name == "Edit" for f in filhos):
+                continue
             texto_total = normalizar_texto(
                 w.title + " " + " ".join(w32.send_wm_gettext(f.hwnd) for f in filhos)
             )
+            if w.class_name == "TMessageForm":
+                # Em Delphi VCL (MessageDlg), o texto 'Deseja abrir?' fica em TLabel sem HWND próprio
+                try:
+                    _, _, linhas = self.ocr.ocr_hwnd(w.hwnd, scale=2, use_screen=True)
+                    texto_ocr = normalizar_texto(" ".join(ln.text for ln in linhas))
+                    texto_total = f"{texto_total} {texto_ocr}".strip()
+                except Exception:
+                    pass
             botoes = {
                 normalizar_texto(f.title.replace("&", "")): f
                 for f in filhos
-                if "button" in f.class_name.lower()
+                if any(k in f.class_name.lower() for k in ("button", "bitbtn"))
             }
             if "ja existe" in texto_total or "substituir" in texto_total:
                 alvo = botoes.get("sim") or botoes.get("yes")
                 if alvo:
+                    w32.focar_janela(w.hwnd)
+                    time.sleep(0.1)
                     w32.clicar(*alvo.center)
-                    time.sleep(0.3)
-            elif "deseja abrir" in texto_total or "visualizar o arquivo" in texto_total:
+                    time.sleep(0.35)
+                    tratou = True
+            elif any(
+                k in texto_total
+                for k in ("deseja abrir", "deseja abri", "abrir o arquivo", "abrir o pdf", "visualizar o arquivo", "salvo com sucesso", "gerado com sucesso")
+            ):
                 alvo = botoes.get("nao") or botoes.get("no")
+                logger.info("Diálogo pós-salvamento 'Deseja abrir?' detectado ('%s') — clicando em 'Não'.", w.title)
+                w32.focar_janela(w.hwnd)
+                time.sleep(0.1)
                 if alvo:
                     w32.clicar(*alvo.center)
-                    time.sleep(0.3)
+                else:
+                    w32.pressionar_tecla("ESC")
+                time.sleep(0.35)
+                tratou = True
             elif aceitar_padrao and "ok" in botoes and len(botoes) == 1:
+                w32.focar_janela(w.hwnd)
+                time.sleep(0.1)
                 w32.clicar(*botoes["ok"].center)
-                time.sleep(0.3)
+                time.sleep(0.35)
+                tratou = True
+        return tratou
 
     def _caminho_pdf_destino(
         self,
@@ -693,13 +1019,24 @@ class SAJController:
         except OSError:
             pass
 
-    def baixar_pdf_processo(self, fila: FilaConfig, cnj: str, execucao_id: int) -> tuple[bool, Path | None, int]:
+    def baixar_pdf_processo(
+        self,
+        fila: FilaConfig,
+        cnj: str,
+        execucao_id: int,
+        menu_hwnd: int | None = None,
+        ponto_clique_grade: tuple[int, int] | None = None,
+    ) -> tuple[bool, Path | None, int]:
         # Calcula apenas o caminho lógico; NÃO cria a pasta do processo ainda!
         destino = self._caminho_pdf_destino(fila, cnj, criar_pasta=False)
         hwnds_base = {w.hwnd for w in w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True)}
 
-        # 1. Abrir Visualização de Autos (F12)
-        autos = self._abrir_visualizacao_autos(cnj)
+        # 1. Abrir Visualização de Autos (F12) com autorrecuperação de foco/clique
+        autos = self._abrir_visualizacao_autos(
+            cnj,
+            menu_hwnd=menu_hwnd,
+            ponto_clique_grade=ponto_clique_grade,
+        )
         # Se a Visualização de Autos confirmou o CNJ canônico do TJAL (.8.02.), usa-o como nome da pasta/PDF
         cnj_autos = self._ler_cnj_em_autos(autos, focar=False)
         if cnj_autos and cnj_autos[:15] == cnj[:15] and ".8.02." in cnj_autos:
@@ -727,7 +1064,7 @@ class SAJController:
                 time.sleep(2.0)
         assert win_imp is not None
         hwnds_pre_salvar = {w.hwnd for w in w32.enumerar_janelas_topo(pid=self.pid, somente_visiveis=True)}
-        self._clicar_salvar_pdf(win_imp)
+        total_pags, pag_ini, pag_fim, recortado = self._clicar_salvar_pdf(win_imp)
 
         # 4. Preencher 'Salvar como' (#32770) — SÓ cria a pasta do processo agora que o PDF está pronto para salvar!
         dlg_salvar = self._aguardar_dialogo_salvar(hwnds_pre_salvar)
@@ -746,7 +1083,11 @@ class SAJController:
         # 5. Aguardar PDF finalizado em disco
         timeout_pdf = float(self.cfg.saj.get("timeout_escrita_pdf_segundos", 1200))
         ok, tamanho = _validar_pdf_pronto(destino, timeout=timeout_pdf)
-        self._tratar_popup_confirmacao(hwnds_base, aceitar_padrao=True)
+        # Aguarda brevemente o popup 'Salvo com sucesso. Deseja abrir?' aparecer após gravar o PDF e clica 'Não'
+        for _ in range(4):
+            if self._tratar_popup_confirmacao(hwnds_base, aceitar_padrao=True):
+                break
+            time.sleep(0.4)
 
         # Fecha tela de impressão caso continue aberta
         if w32.is_window_visible(win_imp.hwnd):
@@ -777,6 +1118,10 @@ class SAJController:
             caminho_pdf=destino,
             tamanho_bytes=tamanho,
             execucao_id=execucao_id,
+            total_paginas=total_pags,
+            pagina_inicio=pag_ini,
+            pagina_fim=pag_fim,
+            recortado=recortado,
         )
         return True, destino, tamanho
 
@@ -850,6 +1195,21 @@ class SAJController:
 
         return True, ""
 
+    def _garantir_tela_cheia_fluxo(self, menu_hwnd: int) -> None:
+        """Fecha Visualização de Autos (se aberta) e força TffpgMenu na resolução fixa completa (menu_rect).
+
+        No modo 'Dois em Um' do SAJ, manter Visualização de Autos aberta reduz a grade para ~343px,
+        ocultando a coluna 'Alocado para'. Fechá-la antes de ler a grade garante largura total (~1026px).
+        """
+        autos = self.localizar_janela_autos()
+        if autos is not None and w32.is_window_visible(autos.hwnd):
+            logger.info("Fechando Visualização de Autos aberta para expandir a grade do Fluxo de Trabalho...")
+            w32.fechar_janela(autos.hwnd)
+            time.sleep(0.6)
+        self._aplicar_layout_fixo(menu_hwnd, "menu_rect")
+        w32.focar_janela(menu_hwnd)
+        time.sleep(0.25)
+
     # ------------------------------------------------------------------
     # Processamento completo das 4 filas
     # ------------------------------------------------------------------
@@ -864,6 +1224,9 @@ class SAJController:
             resumo.abortar_lote = True
             return resumo
 
+        menu, arvore, grade, contador = self.localizar_controles_fluxo()
+        # Força resolução fixa completa (1366x728) no início de cada fila
+        self._garantir_tela_cheia_fluxo(menu.hwnd)
         menu, arvore, grade, contador = self.localizar_controles_fluxo()
 
         if not self.selecionar_fila(arvore, contador, fila):
@@ -887,6 +1250,7 @@ class SAJController:
         erros_consecutivos = 0
         interromper_fila = False
         ultima_assinatura_pagina: tuple[str, ...] = ()
+        cache_col_alocado: dict[int, tuple[float, float]] = {}
 
         while resumo.baixados < fila.quantidade_alvo and pagina < max_paginas and not interromper_fila:
             pagina += 1
@@ -895,7 +1259,31 @@ class SAJController:
             dim_grade_scan = (grade.width, grade.height)
             reescanear_pagina = False
 
-            scan: GridScanResult = self._escanear_grade_com_alocado(grade, limiar_tinta=limiar_tinta)
+            scan: GridScanResult = self._escanear_grade_com_alocado(
+                grade,
+                limiar_tinta=limiar_tinta,
+                col_alocado_fallback=cache_col_alocado.get(grade.width),
+            )
+
+            if scan.col_alocado is None:
+                # Se a grade encolheu após abrir Visualização de Autos, força tela cheia novamente e tenta 1x
+                logger.info(
+                    "Coluna '%s' não localizada com grade %dx%d; expandindo SAJ para resolução fixa e reescaneando...",
+                    self.cfg.filtro["nome_coluna_alocado"],
+                    grade.width,
+                    grade.height,
+                )
+                self._garantir_tela_cheia_fluxo(menu.hwnd)
+                grade = w32.info_janela(grade.hwnd)
+                dim_grade_scan = (grade.width, grade.height)
+                scan = self._escanear_grade_com_alocado(
+                    grade,
+                    limiar_tinta=limiar_tinta,
+                    col_alocado_fallback=cache_col_alocado.get(grade.width),
+                )
+
+            if scan.col_alocado is not None:
+                cache_col_alocado[grade.width] = scan.col_alocado
 
             if scan.col_alocado is None:
                 msg = (
@@ -963,12 +1351,20 @@ class SAJController:
                     row.cnj,
                 )
                 w32.focar_janela(menu.hwnd)
+                time.sleep(0.25)
                 grade = w32.info_janela(grade.hwnd)
-                w32.clicar(int(grade.left + row.x_processo), int(grade.top + row.y_center))
+                ponto_clique = (int(grade.left + row.x_processo), int(grade.top + row.y_center))
+                w32.clicar(ponto_clique[0], ponto_clique[1])
                 time.sleep(intervalo)
 
                 try:
-                    ok, destino, tam = self.baixar_pdf_processo(fila, row.cnj, execucao_id)
+                    ok, destino, tam = self.baixar_pdf_processo(
+                        fila,
+                        row.cnj,
+                        execucao_id,
+                        menu_hwnd=menu.hwnd,
+                        ponto_clique_grade=ponto_clique,
+                    )
                     if ok:
                         resumo.baixados += 1
                         erros_consecutivos = 0
@@ -983,6 +1379,14 @@ class SAJController:
                             logger.error("Interrompendo lote SAJ na fila '%s': %s", fila.nome_exibicao, motivo)
                             interromper_fila = True
                             break
+                except ProcessoSuspensoError:
+                    resumo.ignorados_suspensos += 1
+                    logger.info(
+                        "[%s] %s suspenso no SAJ — ignorando e seguindo para o próximo processo.",
+                        fila.nome_exibicao,
+                        row.cnj,
+                    )
+                    continue
                 except Exception as exc:
                     resumo.erros += 1
                     erros_consecutivos += 1

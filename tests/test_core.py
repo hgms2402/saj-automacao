@@ -241,6 +241,85 @@ class TestCoreSAJ(unittest.TestCase):
             # Após gerar providencia.pdf, não deve mais aparecer como pendente
             self.assertEqual(len(encontrar_processos_pendentes(Path(tmp) / "PROCESSOS")), 0)
 
+    def test_painel_web_estado_e_parser_logs(self) -> None:
+        from saj_rpa.web_ui import PainelManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_data = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8-sig"))
+            cfg_data["saida"]["pasta_pdfs"] = str(Path(tmp) / "PROCESSOS")
+            cfg_data["saida"]["banco_estado"] = str(Path(tmp) / "estado.db")
+            cfg_data["saida"]["pasta_logs"] = str(Path(tmp) / "logs")
+            cfg_file = Path(tmp) / "config.json"
+            cfg_file.write_text(json.dumps(cfg_data), encoding="utf-8")
+
+            cfg = carregar_config(cfg_file)
+            db = StateDB(cfg.banco_estado)
+            db.registrar_download(
+                "0700001-11.2026.8.02.0046",
+                "concluso_despacho",
+                "Concluso para Despacho",
+                Path(tmp) / "PROCESSOS" / "2026-12-26" / "0700001-11.2026.8.02.0046" / "0700001-11.2026.8.02.0046.pdf",
+                20480,
+                total_paginas=1441,
+                pagina_inicio=1142,
+                pagina_fim=1441,
+                recortado=True,
+            )
+            rec = db.obter_info_recorte_processo("0700001-11.2026.8.02.0046")
+            self.assertIsNotNone(rec)
+            self.assertTrue(rec["recortado"])
+            self.assertEqual(rec["pagina_inicio"], 1142)
+
+            mgr = PainelManager(cfg, db, config_path=str(cfg_file))
+            mgr.processar_linha_log("2026-12-26 13:27:03 [INFO] Localizando fila 'Concluso para Despacho' na árvore...")
+            mgr.processar_linha_log("2026-12-26 13:27:12 [INFO] [Concluso para Despacho] 0000622-27.2011.8.02.0046 já baixado anteriormente (banco SQLite) — ignorando.")
+            mgr.processar_linha_log("2026-12-26 13:27:13 [INFO] [Concluso para Despacho] Baixando (1/20): 0702395-46.2023.8.02.0046")
+            mgr.processar_linha_log("2026-12-26 13:27:36 [INFO] SAJ processando páginas do PDF (TfspProcessamento)... 45s / 1200s.")
+            mgr.processar_linha_log(r"2026-12-26 13:29:32 [INFO] Salvo com sucesso: C:\x\0702395-46.2023.8.02.0046.pdf (9866 KB)")
+            mgr.processar_linha_log("2026-12-26 14:59:17 [INFO] [IA 1/2] Analisando 0702395-46.2023.8.02.0046 (0702395-46.2023.8.02.0046.pdf) via gemini...")
+            mgr.processar_linha_log(r"2026-12-26 15:01:41 [INFO] Providência salva: C:\x\0702395-46.2023.8.02.0046\providencia.pdf (81 KB)")
+
+            st = mgr.obter_estado()
+            self.assertEqual(st["resumo"]["baixados"], 1)
+            self.assertEqual(st["resumo"]["ignorados"], 1)
+            self.assertEqual(st["resumo"]["providencias"], 1)
+            self.assertEqual(st["ia"]["pendentes"], 2)
+            self.assertEqual(st["ia"]["gerados"], 1)
+            self.assertEqual(len(st["banco"]["processos_recentes"]), 1)
+            self.assertFalse(st["banco"]["processos_recentes"][0]["concluido"])
+            self.assertTrue(db.marcar_concluido("0700001-11.2026.8.02.0046", True))
+            st2 = mgr.obter_estado()
+            self.assertTrue(st2["banco"]["processos_recentes"][0]["concluido"])
+            self.assertEqual(st2["banco"]["total_concluidos"], 1)
+            self.assertEqual(st2["banco"]["total_em_aberto"], 0)
+            # Etiquetas, anotação e extração da seção 4 / triagem
+            from saj_rpa.ia_providencia import (
+                extrair_alertas_triagem,
+                extrair_minuta_secao4,
+                montar_instrucao_por_fila,
+            )
+            self.assertTrue(db.salvar_anotacao_etiquetas("0700001-11.2026.8.02.0046", ["Urgente", "Revisar"], "Prioridade"))
+            md_ex = (
+                "## 1. Síntese\nAutor idoso.\n"
+                "## 2. Questões\nHá tutela de urgência pendente e prescrição quinquenal.\n"
+                "## 4. Dispositivo / Minuta da Decisão Recomendada\n**DECISÃO**\nDefiro a liminar.\n"
+                "## 5. Pontos de Atenção\nVerificar certidão."
+            )
+            minuta = extrair_minuta_secao4(md_ex)
+            self.assertIn("Defiro a liminar.", minuta)
+            self.assertNotIn("Verificar certidão", minuta)
+            alertas = extrair_alertas_triagem(md_ex, "Concluso - Urgente")
+            self.assertIn("Urgência / Tutela", alertas)
+            self.assertIn("Prescrição", alertas)
+            self.assertIn("SENTENÇA", montar_instrucao_por_fila("Base", "Concluso para Sentença"))
+            # Edição de config via PainelManager
+            ok_cfg, _ = mgr.salvar_config_editavel({"filas": [{"id": "concluso_despacho", "quantidade_alvo": 12}]})
+            self.assertTrue(ok_cfg)
+            self.assertEqual(mgr.obter_config_editavel()["filas"][0]["quantidade_alvo"], 12)
+            # Segurança: não permite abrir caminho fora de PROCESSOS/logs
+            ok_fora, _ = mgr.abrir_caminho_seguro(r"C:\Windows\System32\cmd.exe")
+            self.assertFalse(ok_fora)
+
 
 if __name__ == "__main__":
     unittest.main()

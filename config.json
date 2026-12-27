@@ -12,8 +12,18 @@
     "maximizar_janela_principal": false,
     "layout_janelas": {
       "aplicar_geometria_fixa": true,
-      "menu_rect": [0, 0, 1366, 728],
-      "autos_rect": [683, 0, 683, 728]
+      "menu_rect": [
+        0,
+        0,
+        1366,
+        728
+      ],
+      "autos_rect": [
+        683,
+        0,
+        683,
+        728
+      ]
     },
     "abrir_autos_tecla": "F12",
     "espera_pos_abrir_autos_segundos": 5.0,
@@ -25,7 +35,9 @@
     "fechar_autos_apos_salvar": false,
     "max_scrolls_arvore": 12,
     "max_paginas_grade": 40,
-    "max_erros_consecutivos": 3
+    "max_erros_consecutivos": 3,
+    "limite_paginas_completo": 900,
+    "paginas_finais_quando_exceder": 300
   },
   "filas": [
     {
@@ -35,7 +47,7 @@
         "Concluso para Despacho",
         "Concluso para despacho"
       ],
-      "quantidade_alvo": 20,
+      "quantidade_alvo": 3,
       "subpasta": "01_Concluso_Despacho"
     },
     {
@@ -46,7 +58,7 @@
         "Concluso para Decisao Interlocutoria",
         "Decisão Interlocutória"
       ],
-      "quantidade_alvo": 10,
+      "quantidade_alvo": 3,
       "subpasta": "02_Concluso_Decisao_Interlocutoria"
     },
     {
@@ -56,7 +68,7 @@
         "Concluso para Sentença",
         "Concluso para Sentenca"
       ],
-      "quantidade_alvo": 10,
+      "quantidade_alvo": 3,
       "subpasta": "03_Concluso_Sentenca"
     },
     {
@@ -66,7 +78,7 @@
         "Concluso - Urgente",
         "Concluso Urgente"
       ],
-      "quantidade_alvo": 10,
+      "quantidade_alvo": 3,
       "subpasta": "04_Concluso_Urgente"
     }
   ],
@@ -103,7 +115,7 @@
     "modelo": "gemini-3.5-flash-lite",
     "var_ambiente_chave": "GEMINI_API_KEY",
     "prompt": "Como juízo, qual providência adotar?",
-    "instrucao_sistema": "Você é um assessor jurídico experiente de gabinete judicial brasileiro (TJAL). Analise integralmente os autos em PDF anexados e responda de forma objetiva, fundamentada e estruturada em Markdown: (1) Síntese fática e estado atual do processo; (2) Questões pendentes e eventuais urgências/nulidades; (3) Providência recomendada ao juízo (despacho, decisão interlocutória ou sentença) com fundamentação legal aplicável; (4) Pontos de atenção ou documentos faltantes.",
+    "instrucao_sistema": "Você é um assessor jurídico experiente de gabinete judicial brasileiro (TJAL). Analise integralmente os autos em PDF anexados e responda de forma objetiva, fundamentada e estruturada em Markdown (sem usar blocos de código com crases ```), contendo OBRIGATORIAMENTE estas cinco seções numeradas: ## 1. Síntese Fática e Estado Atual do Processo; ## 2. Questões Pendentes e Eventuais Urgências/Nulidades; ## 3. Providência Recomendada e Fundamentação Legal; ## 4. Dispositivo / Minuta da Decisão Recomendada (redija uma minuta completa e pronta de despacho, decisão interlocutória ou sentença aplicável ao caso concreto, com determinações claras à secretaria/partes); ## 5. Pontos de Atenção ou Documentos Faltantes.",
     "nome_arquivo_saida": "providencia.pdf",
     "excluir_arquivo_nuvem_apos_uso": true,
     "salvar_markdown_junto": false,
